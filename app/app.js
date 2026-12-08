@@ -31,7 +31,7 @@ import { parseListing, signedInUser, parseUserCounts, blurbDate } from './core/a
 import { languageName } from './core/ao3/markup.js';
 import { readings as historyUrl, bookmarks as bookmarksUrl, authorWorks as authorWorksUrl,
   authorBookmarks as authorBookmarksUrl, authorProfile as authorProfileUrl,
-  isOrphan, linkTarget, ORIGIN as AO3 } from './core/ao3/urls.js';
+  isOrphan, linkTarget, bookmarkListTarget, bookmarkListPage, ORIGIN as AO3 } from './core/ao3/urls.js';
 import { DURATION } from './core/motion.js';
 import { createSwipe } from './core/swipe.js';
 import { ownsHorizontal, dismisses } from './core/gesture.js';
@@ -2754,6 +2754,7 @@ async function runAgain(job) {
   if (!isNative || !signedIn()) { showAccountForDownloads(); return; }
   try {
     if (source.kind === 'history') { await syncHistory(); return; }
+    if (source.kind === 'bookmark-list') { startBookmarkList(source); return; }
     if (source.kind === 'bookmarks-new') { await syncBookmarks(); return; }
     if (source.kind === 'bookmarks-all') { await reconcileAllBookmarks(); return; }
     if (source.kind === 'series') {
@@ -3904,7 +3905,10 @@ async function walkAuthor(name, { listing = 'works', jobId = null,
     setJobError(`${name} is blocked, so nothing of theirs was read`);
     return { complete: false, reached: 0, pages: null, top: null };
   }
-  const url = listing === 'works' ? authorWorksUrl : authorBookmarksUrl;
+  const source = jobId === null ? null : jobSource(jobs.details(jobId) ?? {});
+  const url = source?.kind === 'bookmark-list'
+    ? (_name, page) => bookmarkListPage(source, page)
+    : listing === 'works' ? authorWorksUrl : authorBookmarksUrl;
 
   const keep = (works) => {
     saveStubs(asStubs(works));
@@ -6928,6 +6932,25 @@ window.__signedIn = (ok) => {
 /* ------------------------------------------------------------ add a work */
 
 const addDialog = $('#addwork');
+
+function startBookmarkList({ user, pseud = null }) {
+  if (!isNative || !signedIn()) { closeSheet(addDialog); showAccountForDownloads(); return; }
+  const source = { kind: 'bookmark-list', user, pseud };
+  const existing = jobs.list().find(job => {
+    const saved = jobSource(job);
+    return saved.kind === source.kind && saved.user === user && saved.pseud === pseud
+      && !['done', 'cancelled'].includes(job.state);
+  });
+  closeSheet(addDialog);
+  go('activity');
+  if (existing) { toast('This bookmark list is already in Downloads'); return; }
+  const name = pseud === null ? user : `${pseud} (${user})`;
+  const id = jobs.add({ author: name, part: 'bookmarks', source, workIds: [], open: true });
+  toast(`Reading ${name}'s bookmarks`);
+  void walkAuthor(name, { listing: 'bookmarks', jobId: id })
+    .catch(error => toast(error.message)).finally(() => jobs.seal(id));
+}
+
 $('#add-epubs').onclick = () => { closeSheet(addDialog); $('#import-epubs').click(); };
 $('#add-bookmarks').onclick = () => { closeSheet(addDialog); openBookmarkSync(); };
 
@@ -6938,7 +6961,7 @@ $('#add').onclick = async () => {
   // most links arrive from somewhere else, so offer what is on the clipboard
   try {
     const pasted = await navigator.clipboard?.readText?.();
-    if (pasted && /\/works\/\d+/.test(pasted)) $('#addwork-url').value = pasted.trim();
+    if (pasted && (/\/works\/\d+/.test(pasted) || bookmarkListTarget(pasted))) $('#addwork-url').value = pasted.trim();
   } catch { /* no clipboard permission; typing still works */ }
   $('#addwork-url').focus();
 };
@@ -6955,6 +6978,8 @@ async function submitAddWork() {
   button.disabled = true;
 
   try {
+    const bookmarks = bookmarkListTarget(input);
+    if (bookmarks) { startBookmarkList(bookmarks); return; }
     /*
      * Pasting a link outranks a refusal made last month.
      *
@@ -7008,6 +7033,8 @@ async function submitAddWork() {
  */
 window.__openLink = async (link) => {
   if (!link) return;
+  const bookmarks = bookmarkListTarget(link);
+  if (bookmarks) { startBookmarkList(bookmarks); return; }
 
   /* No dialog and nothing to confirm. Opening a work in this app *is* the
      instruction to keep it — the reader already chose this app for the link,

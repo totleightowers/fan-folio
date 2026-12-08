@@ -303,7 +303,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (word.length() > 2000) continue;
                 String lower = word.toLowerCase(Locale.ROOT);
                 if ((lower.startsWith("http://") || lower.startsWith("https://"))
-                        && lower.contains("/works/")) {
+                        && (lower.contains("/works/") || lower.contains("/bookmarks"))) {
                     return word;
                 }
             }

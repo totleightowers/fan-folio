@@ -32,6 +32,18 @@ const server = createServer(async (req,res) => {
       if (method==='startArchiveRequest') {
         const target=new URL(args[0]);
         assert.equal(target.origin,'https://archiveofourown.org');
+        if (target.pathname === '/users/reader/bookmarks') {
+          const n = Number(target.searchParams.get('page'));
+          assert.ok(n === 1 || n === 2);
+          requests.push(target.pathname + target.search);
+          const body = `<ol class="bookmark index group"><li id="bookmark_${n}" class="bookmark blurb work-${n}">
+            <h4 class="heading"><a href="/works/${n}">Saved recommendation ${n}</a>
+            by <a rel="author" href="/users/writer/pseuds/writer">writer</a></h4>
+            <dl class="stats"><dd class="words">100</dd><dd class="chapters">2/2</dd></dl></li></ol>
+            <ol class="pagination"><li class="current">${n}</li><li><a href="?page=2">2</a></li></ol>`;
+          nativeResponses.set(++nativeSerial,{status:200,body});
+          return json(nativeSerial);
+        }
         assert.match(target.pathname,/^\/works\/[12]$/);
         requests.push(target.pathname);
         nativeResponses.set(++nativeSerial,{status:200,body:fixture});
@@ -203,6 +215,36 @@ try {
   await tick(600000); await page.waitForFunction(()=>!window.__downloadsPending());
   assert.deepEqual(requests,['/works/1','/works/2']);
   assert.equal(finished.length,1,'Android receives completion only after the final batch');
+  await page.close(); requests.length = 0;
+  db.exec('DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;');
+  await open('',0,true);
+  await page.locator('#add').click();
+  await page.locator('#addwork-url').fill('https://archiveofourown.org/users/reader/bookmarks?page=8');
+  await page.locator('#addwork-go').click();
+  await page.waitForFunction(()=>JSON.parse(window.ArchiveNative.query("SELECT value FROM meta WHERE key='queue'",'[]')).rows.some(row=>JSON.parse(row.value)[0]?.page===1));
+  await page.evaluate(()=>window.__pauseAll());
+  const bookmarkSource = {kind:'bookmark-list',user:'reader',pseud:null};
+  assert.deepEqual(saved()[0].source,bookmarkSource);
+  assert.ok(['paused','pausing'].includes(saved()[0].state));
+  const beforeRestart = [...requests];
+  await page.close(); await open('',0,true);
+  await page.evaluate(()=>window.__openLink('https://archiveofourown.org/users/reader/bookmarks'));
+  await tick(600000);
+  assert.equal(saved().length,1,'opening the same paused list must not duplicate or resume it');
+  assert.equal(saved()[0].state,'paused');
+  assert.deepEqual(requests,beforeRestart,'paused bookmark walk survives restart');
+  await page.locator('#downloads-resume').click();
+  for (let n=0;n<12 && saved()[0].state!=='done';n++) {
+    await tick(600000);
+    await page.waitForTimeout(100);
+  }
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.deepEqual(saved()[0].source,bookmarkSource);
+  assert.equal(saved()[0].added,2);
+  assert.deepEqual(requests.filter(path=>path.startsWith('/users/')), [
+    '/users/reader/bookmarks?page=1', '/users/reader/bookmarks?page=1', '/users/reader/bookmarks?page=2',
+  ],'reads account bookmarks directly, including after restart, without an authored work or profile lookup');
+  assert.deepEqual(requests.filter(path=>path.startsWith('/works/')).sort(),['/works/1','/works/2']);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Cold Pause/Stop, saved pause, cooldown, remaining-only downloads and persistent download-all toggle passed');
 } finally { await browser.close();await new Promise(resolve=>server.close(resolve));db.close(); }

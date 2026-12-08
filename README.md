@@ -36,6 +36,12 @@ paragraphs.
   you marked for later.
 - **Polite syncing**: a single-connection fetcher with human-shaped pacing,
   exponential backoff, and penalties that survive a restart.
+- **Bookmark collections**: while signed in, use **+ → Add link** with an AO3
+  user's bookmark-list URL to download the available works, even if they have
+  never posted a story. The job appears in Downloads with pause, retry and
+  restart support. A pseud-specific URL keeps that pseud's scope; an account
+  URL reads the whole account's list. Page numbers and search filters in the
+  pasted URL are ignored so the full list is read from page one.
 
 ## Layout
 

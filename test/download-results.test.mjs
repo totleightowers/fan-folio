@@ -28,6 +28,7 @@ test('Run again calls the original bookmark, series and EPUB operations', async 
   const source = js.slice(from, js.indexOf('\n}\n', from) + 2);
   const calls = [];
   const args = { jobSource, isStubsJob: () => false, isNative: true, signedIn: () => true,
+    startBookmarkList: target => calls.push(target),
     syncBookmarks: async () => calls.push('new'), reconcileAllBookmarks: async () => calls.push('all'),
     addWork: async url => { calls.push(url); return { kind: 'series', seriesId: '123', workIds: ['1'] }; },
     jobs: { add: () => 1, note: () => {}, seal: () => {} },
@@ -37,8 +38,10 @@ test('Run again calls the original bookmark, series and EPUB operations', async 
   };
   const runAgain = new Function(...Object.keys(args), source + '\nreturn runAgain;')(...Object.values(args));
   for (const job of [{ author: 'Your bookmarks', part: 'new ones' }, { author: 'Your bookmarks', part: 'the whole list' },
-    { author: 'Series 123', part: 'works' }, { author: 'Your EPUBs' }]) await runAgain(job);
-  assert.deepEqual(calls, ['new', 'all', 'https://archiveofourown.org/series/123', 'picker']);
+    { author: 'Series 123', part: 'works' }, { author: 'Your EPUBs' },
+    { source: { kind: 'bookmark-list', user: 'reader', pseud: null } }]) await runAgain(job);
+  assert.deepEqual(calls, ['new', 'all', 'https://archiveofourown.org/series/123', 'picker',
+    { kind: 'bookmark-list', user: 'reader', pseud: null }]);
 });
 
 test('retrying one failed work preserves other failures and successes', async () => {
@@ -108,4 +111,17 @@ test('queueing one stopped work preserves the remaining stopped outcomes', async
   assert.deepEqual(calls, ['2']);
   assert.deepEqual(q.details(id).items.map(i => i.state), ['downloaded','downloaded','stopped']);
   assert.equal(q.list()[0].stopped, 1); assert.equal(q.list()[0].waiting, 0);
+});
+
+
+test('account and pseud bookmark jobs retain their source across queue restoration', () => {
+  for (const pseud of [null, 'Recs Only']) {
+    const source = { kind: 'bookmark-list', user: 'reader', pseud };
+    const q = createQueue();
+    q.add({ author: 'Reader display name', part: 'bookmarks', source, workIds: [], open: true });
+    const restored = createQueue();
+    restored.restore({ ...q.save()[0], author: 'Renamed label', state: 'paused' });
+    assert.deepEqual(restored.list()[0].source, source);
+    assert.equal(restored.list()[0].state, 'paused');
+  }
 });

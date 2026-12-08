@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { linkTarget, isAo3Link, workIdFrom, AO3_HOSTS,
-  authorWorks, authorProfile, isOrphan } from '../app/core/ao3/urls.js';
+  authorWorks, authorProfile, isOrphan, bookmarkListTarget, bookmarkListPage } from '../app/core/ao3/urls.js';
 
 /**
  * Every shape an archive link arrives in.
@@ -150,4 +150,23 @@ test('a tap on an orphaned work does not download the orphanage', () => {
   assert.match(authorWorks('x______o (orphan_account)'),
     /\/users\/orphan_account\/pseuds\/x______o\/works/,
     'never the bare account');
+});
+
+
+test('bookmark-list links preserve account versus pseud scope and start at page one', () => {
+  const account = { user: 'dykwymthfool', pseud: null };
+  for (const link of ['https://archiveofourown.org/users/dykwymthfool/bookmarks',
+    'ao3.org/users/dykwymthfool/bookmarks/?page=9#top']) {
+    assert.deepEqual(bookmarkListTarget(link), account);
+    assert.equal(bookmarkListPage(bookmarkListTarget(link)), 'https://archiveofourown.org/users/dykwymthfool/bookmarks?page=1');
+  }
+  const pseud = bookmarkListTarget('https://archiveofourown.org/users/reader/pseuds/Recs%20Only/bookmarks');
+  assert.deepEqual(pseud, { user: 'reader', pseud: 'Recs Only' });
+  assert.equal(bookmarkListPage(pseud, 2), 'https://archiveofourown.org/users/reader/pseuds/Recs%20Only/bookmarks?page=2');
+  for (const link of ['https://example.com/users/reader/bookmarks',
+    'https://archiveofourown.org/users/reader/works', 'https://archiveofourown.org/works/123/bookmarks',
+    'https://archiveofourown.org/users/%ZZ/bookmarks', 'https://archiveofourown.org/users/a%2Fb/bookmarks',
+    'ftp://archiveofourown.org/users/reader/bookmarks', 'https://user@archiveofourown.org/users/reader/bookmarks']) {
+    assert.equal(bookmarkListTarget(link), null, link);
+  }
 });

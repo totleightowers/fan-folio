@@ -103,6 +103,27 @@ export function bookmarks(user, page = 1) {
   return `${ORIGIN}/users/${enc(user)}/bookmarks?page=${Number(page)}`;
 }
 
+/** A bookmark collection belongs to an account, even if it has no works. */
+export function bookmarkListTarget(input) {
+  const text = String(input ?? '').trim();
+  try {
+    const url = new URL(/^[a-z][a-z\d+.-]*:/i.test(text) ? text : `https://${text}`);
+    if (!['https:', 'http:'].includes(url.protocol) || !AO3_HOSTS.has(url.hostname)
+        || url.username || url.password || url.port) return null;
+    const match = /^\/users\/([^/]+)(?:\/pseuds\/([^/]+))?\/bookmarks\/?$/.exec(url.pathname);
+    if (!match) return null;
+    const user = decodeURIComponent(match[1]);
+    const pseud = match[2] ? decodeURIComponent(match[2]) : null;
+    if ([user, pseud].some(value => value !== null && (!value.trim() || /[/\\\x00-\x1f\x7f]/.test(value)))) return null;
+    return { user, pseud };
+  } catch { return null; }
+}
+
+export function bookmarkListPage({ user, pseud = null }, page = 1) {
+  return pseud === null ? bookmarks(user, page)
+    : `${ORIGIN}/users/${enc(user)}/pseuds/${enc(pseud)}/bookmarks?page=${Number(page)}`;
+}
+
 /** Marked-for-later lives on the readings page behind a filter. */
 export function markedForLater(user, page = 1) {
   return `${ORIGIN}/users/${enc(user)}/readings?page=${Number(page)}&show=to-read`;
