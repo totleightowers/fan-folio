@@ -33,6 +33,7 @@ export const archiveRequest = async (url) => {
   return response;
 };
 export const pollArchiveRequests = () => archiveTransport.poll();
+export const requestPost = archiveTransport.requestPost;
 if (typeof window !== 'undefined') window.__pollArchiveRequests = pollArchiveRequests;
 
 /**
@@ -225,7 +226,7 @@ export async function addWork(input) {
  * was followed to reach it — the shell's proxy reports its own address, not
  * the one the archive redirected to.
  */
-async function workIdForChapter(chapterId) {
+export async function workIdForChapter(chapterId) {
   return resolveRecoverableChapter(chapterId, {
     request: archiveRequest,
     requestPublic: publicRecoveryRequest,

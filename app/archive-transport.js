@@ -21,21 +21,23 @@ export function createArchiveTransport({ native, fetchPage, setTimer = setTimeou
     if (!pending.size && timer !== null) { clearTimer(timer); timer = null; }
     schedule();
   }
-  function request(url, publicRead = false) {
+  function request(url, route = 'archive') {
     if (!native) {
-      if (publicRead) throw new Error('Recovery needs the updated Android app');
+      if (route !== 'archive') throw new Error('This link needs the updated Android app');
       return fetchPage(url);
     }
     return new Promise((resolve, reject) => {
       try {
-        const id = Number(publicRead ? native.startRecoveryRequest(String(url)) : native.startArchiveRequest(String(url)));
+        const id = Number(route === 'post' ? native.startPostRequest(String(url))
+          : route === 'recovery' ? native.startRecoveryRequest(String(url)) : native.startArchiveRequest(String(url)));
         if (!Number.isSafeInteger(id) || id <= 0) throw new Error('Could not start archive request');
         pending.set(id, { resolve, reject });
         poll();
       } catch (error) { reject(error); }
     });
   }
-  return { request, requestPublic: url => request(url, true), poll, pendingCount: () => pending.size };
+  return { request, requestPublic: url => request(url, 'recovery'),
+    requestPost: key => request(key, 'post'), poll, pendingCount: () => pending.size };
 }
 /** Retry-After is either seconds or an HTTP date. Never shorten a server wait. */
 export function archiveRetryAfter(headers, now = Date.now()) {

@@ -1,6 +1,7 @@
 /** Stable operation identity, including jobs saved before sources were explicit. */
 export function jobSource(job) {
   const source = job.source;
+  if (source?.kind === 'post' && /^[1-9]\d{0,19}$/.test(source.postId)) return { kind: 'post', postId: String(source.postId) };
   if (source?.kind === 'bookmark-list' && source.user) return {
     kind: 'bookmark-list', user: String(source.user), pseud: source.pseud == null ? null : String(source.pseud),
   };

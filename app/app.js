@@ -20,6 +20,8 @@ import { createImageCollector, brokenStoredImages, imageRetryStatus, imageResult
 import { downloadStatus, downloadIdentity, downloadFailure } from './core/downloads.js';
 import { walkHistory } from './core/sync/history.js';
 import { jobSource } from './core/sync/job-source.js';
+import { postIdFrom, postWorks } from './core/post-links.js';
+import { requestPost, workIdForChapter } from './api.js';
 import { History, openingOffset, openingAnchor } from './core/nav.js';
 import { parseEpub } from './core/epub.js';
 import { reachedTheEnd, chromeHidden, readingStatus } from './core/reading.js';
@@ -2737,6 +2739,7 @@ function openLibraryAs(patch) {
  */
 async function runAgain(job) {
   const source = jobSource(job);
+  if (source.kind === 'post') { startPost(source.postId); return; }
   if (source.kind === 'epub') { $('#import-epubs').click(); return; }
   if (isStubsJob(job) || ['saved', 'saved-auto'].includes(source.kind)) {
     const queued = stubIds();
@@ -3231,6 +3234,7 @@ function paintJobs() {
        a job asked for nothing that did thirty-six anyway. */
     const count = isEpubJob(job) && job.say ? job.say : counting
       ? (walking ? `reading ${walking}…`
+        : job.source?.kind === 'post' ? 'checking post links…'
         : job.part === 'works' ? 'reading their works…' : 'reading their bookmarks…')
       /* Work whose outcome is not a number of downloads says what it was. */
       : !job.total && job.say ? job.say
@@ -3437,7 +3441,9 @@ function resumeJobs(hold = false) {
      * walk entirely: what it had already queued was kept, and the pages it
      * had not reached yet were simply forgotten.
      */
-    if (job.open && isNative && signedIn() && jobSource(job).kind === 'history') {
+    if (job.open && isNative && jobSource(job).kind === 'post') {
+      void readPostLinks(id, job.source.postId);
+    } else if (job.open && isNative && signedIn() && jobSource(job).kind === 'history') {
       runHistorySync(id).catch(() => {});
     } else if (job.open && isNative && signedIn() && isBookmarkJob(job)) {
       /* A bookmark walk goes back to the first page rather than the one it
@@ -6933,6 +6939,52 @@ window.__signedIn = (ok) => {
 
 const addDialog = $('#addwork');
 
+function startPost(postId) {
+  if (!isNative) { toast('Open this post in the Android app'); return; }
+  closeSheet(addDialog);
+  go('activity');
+  if (jobs.list().some(j => j.source?.kind === 'post' && j.source.postId === postId
+      && !['done', 'cancelled'].includes(j.state))) {
+    toast('This post is already in Downloads');
+    return;
+  }
+  const id = jobs.add({ author: 'X post', part: postId, source: { kind: 'post', postId }, open: true });
+  void readPostLinks(id, postId);
+}
+
+async function readPostLinks(id, postId) {
+  const check = async () => {
+    if (!(await jobs.waitUntilRunnable(id))) throw new Error('Stopped');
+  };
+  const resolve = async run => {
+    await check();
+    return paced(async () => {
+      if (jobs.isStopped(id)) throw new Error('Stopped');
+      return run();
+    });
+  };
+  try {
+    const { workIds, failed } = await postWorks(postId, {
+      request: async key => { await check(); return requestPost(key); },
+      resolveChapter: chapter => resolve(() => workIdForChapter(chapter)),
+      resolveSeries: series => resolve(async () => (await addWork(AO3 + '/series/' + series)).workIds),
+    });
+    await check();
+    const held = heldWithText(workIds, { unknownIsHeld: false });
+    const deleted = deletedAmong(workIds);
+    const missing = workIds.filter(work => !held.has(work) && !deleted.has(work));
+    if (failed) jobs.note(id, { issue: failed + (failed === 1 ? ' link could' : ' links could') + ' not be resolved' });
+    if (missing.length) jobs.append(id, missing);
+    else jobs.note(id, { say: !workIds.length ? 'No accessible AO3 works found'
+      : deleted.size ? 'No new works. Previously deleted works were skipped.' : 'Already in your library' });
+  } catch (error) {
+    if (!jobs.isStopped(id)) jobs.note(id, { say: 'Post unavailable', issue: error.message });
+  } finally {
+    jobs.seal(id);
+    keepQueue();
+  }
+}
+
 function startBookmarkList({ user, pseud = null }) {
   if (!isNative || !signedIn()) { closeSheet(addDialog); showAccountForDownloads(); return; }
   const source = { kind: 'bookmark-list', user, pseud };
@@ -6961,7 +7013,7 @@ $('#add').onclick = async () => {
   // most links arrive from somewhere else, so offer what is on the clipboard
   try {
     const pasted = await navigator.clipboard?.readText?.();
-    if (pasted && (/\/works\/\d+/.test(pasted) || bookmarkListTarget(pasted))) $('#addwork-url').value = pasted.trim();
+    if (pasted && (/\/works\/\d+/.test(pasted) || bookmarkListTarget(pasted) || postIdFrom(pasted))) $('#addwork-url').value = pasted.trim();
   } catch { /* no clipboard permission; typing still works */ }
   $('#addwork-url').focus();
 };
@@ -6969,6 +7021,8 @@ $('#add').onclick = async () => {
 async function submitAddWork() {
   const input = $('#addwork-url').value.trim();
   if (!input) return;
+  const post = postIdFrom(input);
+  if (post) { startPost(post); return; }
   const status = $('#addwork-status');
   const button = $('#addwork-go');
 
@@ -7033,6 +7087,8 @@ async function submitAddWork() {
  */
 window.__openLink = async (link) => {
   if (!link) return;
+  const post = postIdFrom(link);
+  if (post) { startPost(post); return; }
   const bookmarks = bookmarkListTarget(link);
   if (bookmarks) { startBookmarkList(bookmarks); return; }
 

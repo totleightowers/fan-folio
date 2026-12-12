@@ -36,6 +36,11 @@ paragraphs.
   you marked for later.
 - **Polite syncing**: a single-connection fetcher with human-shaped pacing,
   exponential backoff, and penalties that survive a restart.
+- **Recommendations from X/Twitter**: share a public post to Fan Folio on
+  Android or paste its link into **+ → Add link**. Downloads groups the linked
+  AO3 works into one job, skipping duplicates and works already saved or
+  deleted. Only links in the public post are checked. Replies, profiles and
+  private posts are outside its scope.
 - **Bookmark collections**: while signed in, use **+ → Add link** with an AO3
   user's bookmark-list URL to download the available works, even if they have
   never posted a story. The job appears in Downloads with pause, retry and

@@ -15,6 +15,7 @@ const fixture = (await readFile(new URL('../fixtures/work-page.html', import.met
 const requests = [], errors = [], external = [], ready = [], diagnostics = [], finished = [];
 let exportRequests = 0, nativeSerial = 0;
 const nativeResponses = new Map();
+const postRequests = [];
 const setQueue = (state, source = null) => {
   db.exec('DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;');
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('queue', JSON.stringify([
@@ -29,6 +30,18 @@ const server = createServer(async (req,res) => {
     if (url.pathname === '/bridge') {
       let body=''; for await (const chunk of req) body+=chunk;
       const {method,args}=JSON.parse(body);
+      if (method==='startPostRequest') {
+        postRequests.push(args[0]);
+        const responses = {
+          'post:123': {status:200, body:JSON.stringify({url:'https://x.com/recs/status/123',
+            html:'<p><a href="https://t.co/abc">fic</a> <a href="https://ao3.org/works/1">same</a> <a href="https://ao3.org/works/2">another</a></p>'})},
+          'short:abc': {status:301, body:'https://archiveofourown.org/works/1'},
+          'post:456': {status:404, body:''},
+        };
+        assert.ok(responses[args[0]]);
+        nativeResponses.set(++nativeSerial,responses[args[0]]);
+        return json(nativeSerial);
+      }
       if (method==='startArchiveRequest') {
         const target=new URL(args[0]);
         assert.equal(target.origin,'https://archiveofourown.org');
@@ -100,7 +113,7 @@ async function open(command='',cooldown=0,nativeTransport=false) {
       status:()=>JSON.stringify({hasDatabase:true,search:true,nativeArchiveRequests:nativeTransport}),signedIn:()=>true,
       takePendingOpen:()=>'',takePendingLink:()=>'',databaseSize:()=>1,
       takeDownloadCommand:()=>command,
-      ...Object.fromEntries(['query','saveMeta','saveWork','downloadsReady','workFinished','downloadDiagnostic','exportDownloadDiagnostics','startArchiveRequest','takeArchiveResponse'].map(method=>[method,bridge(method)])),
+      ...Object.fromEntries(['query','saveMeta','saveWork','downloadsReady','workFinished','downloadDiagnostic','exportDownloadDiagnostics','startArchiveRequest','startPostRequest','takeArchiveResponse'].map(method=>[method,bridge(method)])),
     },{get:(target,key)=>target[key]||(()=>'{}')});
     if(nativeTransport) {
       const ordinaryFetch=window.fetch;
@@ -245,6 +258,24 @@ try {
     '/users/reader/bookmarks?page=1', '/users/reader/bookmarks?page=1', '/users/reader/bookmarks?page=2',
   ],'reads account bookmarks directly, including after restart, without an authored work or profile lookup');
   assert.deepEqual(requests.filter(path=>path.startsWith('/works/')).sort(),['/works/1','/works/2']);
+  await page.close(); requests.length = 0;
+  db.exec("DELETE FROM chapters WHERE work_id='1'; DELETE FROM works WHERE work_id='1'; DELETE FROM meta;");
+  await open('',0,true);
+  await page.evaluate(()=>window.__openLink('https://x.com/recs/status/123?s=09'));
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.deepEqual(postRequests,['post:123','short:abc']);
+  assert.deepEqual(requests,['/works/1'],'only the missing work downloads, once');
+  assert.deepEqual(saved()[0].source,{kind:'post',postId:'123'});
+  assert.equal(saved()[0].added,1);
+  await page.locator('#add').click();
+  await page.locator('#addwork-url').fill('https://twitter.com/recs/status/123');
+  await page.locator('#addwork-go').click();
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.equal(saved().at(-1).say,'Already in your library');
+  assert.deepEqual(requests,['/works/1']);
+  await page.evaluate(()=>window.__openLink('https://x.com/recs/status/456'));
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.match(saved().at(-1).issue,/public/);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Cold Pause/Stop, saved pause, cooldown, remaining-only downloads and persistent download-all toggle passed');
 } finally { await browser.close();await new Promise(resolve=>server.close(resolve));db.close(); }

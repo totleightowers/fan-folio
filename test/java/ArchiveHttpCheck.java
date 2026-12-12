@@ -39,6 +39,24 @@ public class ArchiveHttpCheck {
         check(client.connectTimeoutMillis() == 20000 && client.readTimeoutMillis() == 20000, "reference timeouts");
         check(!client.followRedirects() && !client.followSslRedirects() && client.retryOnConnectionFailure(), "checked redirects and reference connection recovery");
         Jar jar = new Jar(); jar.values.put(URL, "session=existing");
+        List<String> lookups = new ArrayList<>();
+        ArchiveHttp posts = transport(chain -> {
+            Request request = chain.request();
+            check(request.header("Cookie") == null, "public lookup has no session");
+            lookups.add(request.url().host());
+            if (request.url().host().equals("publish.x.com")) {
+                check("https://x.com/i/status/123".equals(request.url().queryParameter("url")), "only post ID sent");
+                return response(request, 200, null, "{}".getBytes("UTF-8")).newBuilder()
+                    .header("Set-Cookie", "x=value").build();
+            }
+            return response(request, 301, null, new byte[0]).newBuilder().header("Location", URL).build();
+        }, jar);
+        check(posts.postLink("post:123").text().equals("{}"), "embed read");
+        check(URL.equals(posts.postLink("short:Ab123").location), "short destination returned without following");
+        for (String bad : new String[]{"post:123&url=other", "short:../unsafe", URL}) {
+            try { posts.postLink(bad); throw new AssertionError("unexpected post request"); } catch (IOException expected) {}
+        }
+        check(lookups.equals(Arrays.asList("publish.x.com", "t.co")) && jar.updates == 0, "isolated lookups only");
         int[] calls = {0};
         ArchiveHttp http = transport(chain -> {
             calls[0]++;

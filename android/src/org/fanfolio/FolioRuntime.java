@@ -303,7 +303,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (word.length() > 2000) continue;
                 String lower = word.toLowerCase(Locale.ROOT);
                 if ((lower.startsWith("http://") || lower.startsWith("https://"))
-                        && (lower.contains("/works/") || lower.contains("/bookmarks"))) {
+                        && (lower.contains("/works/") || lower.contains("/bookmarks")
+                            || lower.contains("/status/"))) {
                     return word;
                 }
             }
@@ -1176,6 +1177,22 @@ public class FolioRuntime extends android.content.ContextWrapper {
             mustBeOurPage();
             String command = pendingCommand.getAndSet(null);
             return command == null ? "" : command;
+        }
+
+        @JavascriptInterface
+        public int startPostRequest(final String key) {
+            mustBeOurPage();
+            return archiveRequests.start(new java.util.concurrent.Callable<String>() {
+                @Override public String call() {
+                    try {
+                        ArchiveHttp.Page page = archiveHttp.postLink(key);
+                        String body = page.location != null && key.startsWith("short:") ? page.location : page.text();
+                        return new org.json.JSONObject().put("status", page.status).put("body", body).toString();
+                    } catch (Exception error) {
+                        return "{\"status\":502,\"body\":\"\"}";
+                    }
+                }
+            });
         }
 
         /** Public recovery has no access to the archive cookie adapter. */

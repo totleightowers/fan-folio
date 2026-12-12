@@ -66,6 +66,25 @@ final class ArchiveHttp {
     }
 
     Page get(String url) throws IOException { return request(url, null, null, false); }
+
+    // Only X's public embed endpoint and individual t.co codes. Never send
+    // archive cookies or follow a link to a destination chosen by a post.
+    Page postLink(String key) throws IOException {
+        boolean shortcut = key.matches("short:[A-Za-z0-9]{1,32}");
+        HttpUrl url;
+        if (shortcut) {
+            url = HttpUrl.get("https://t.co/" + key.substring(6));
+        } else if (key.matches("post:[1-9][0-9]{0,19}")) {
+            url = HttpUrl.get("https://publish.x.com/oembed").newBuilder()
+                .addQueryParameter("url", "https://x.com/i/status/" + key.substring(5))
+                .addQueryParameter("omit_script", "true").build();
+        } else throw new IOException("Invalid post or short link");
+        Request request = new Request.Builder().url(url).build();
+        try (Response response = client.newCall(request).execute()) {
+            if (shortcut || !response.isSuccessful()) return new Page(response, new byte[0]);
+            return new Page(response, read(response, 512 * 1024));
+        }
+    }
     Page post(String url, String form, String referer) throws IOException { return request(url, form, referer, false); }
 
     static HttpUrl checkedRecovery(String raw) throws IOException {
@@ -139,13 +158,13 @@ final class ArchiveHttp {
                     if (publicRead && !url.host().equals(publicHost)) throw new IOException("Recovery redirected outside its host");
                     continue;
                 }
-                return new Page(response, read(response));
+                return new Page(response, read(response, MAX_BODY));
             }
         }
         throw new IOException("Too many archive redirects");
     }
 
-    private static byte[] read(Response response) throws IOException {
+    private static byte[] read(Response response, int limit) throws IOException {
         if (response.body() == null) return new byte[0];
         InputStream in = response.body().byteStream();
         String coding = response.header("Content-Encoding", "").trim().toLowerCase(Locale.ROOT);
@@ -157,7 +176,7 @@ final class ArchiveHttp {
             byte[] buffer = new byte[16384];
             int n;
             while ((n = decoded.read(buffer)) != -1) {
-                if (bytes.size() + n > MAX_BODY) throw new IOException("Archive response is too large");
+                if (bytes.size() + n > limit) throw new IOException("Archive response is too large");
                 bytes.write(buffer, 0, n);
             }
             return bytes.toByteArray();
