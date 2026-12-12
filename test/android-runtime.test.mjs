@@ -5,6 +5,85 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { spawnSync } from 'node:child_process';
 
+test('Android post shares finish without opening the reader and persist before service startup', t => {
+  if (spawnSync('javac', ['-version']).error) { t.skip('JDK unavailable'); return; }
+  const source = readFileSync(new URL('../android/src/org/fanfolio/ShareActivity.java', import.meta.url), 'utf8')
+    .replace(/^package .*;|^import android\..*;/gm, '');
+  const java = source + `
+class Context {
+  static final int MODE_PRIVATE=0;
+  static final SharedPreferences prefs=new SharedPreferences();
+  SharedPreferences getSharedPreferences(String key,int mode){return prefs;}
+}
+class SharedPreferences {
+  final LinkedHashSet<String> ids=new LinkedHashSet<>();
+  Editor edit(){return new Editor();}
+  class Editor {
+    void putLong(String id,long at){ids.add(id);}
+    boolean commit(){return true;}
+  }
+}
+class Bundle {}
+class MainActivity {}
+class Build { static class VERSION { static int SDK_INT=34; } }
+class Toast {
+  static int LENGTH_SHORT;
+  static Toast makeText(Context context,String label,int duration){return new Toast();}
+  void show(){}
+}
+class DownloadService {static String ACTION_START="run", EXTRA_TEXT="summary";}
+class Intent {
+  static String ACTION_SEND="share", EXTRA_TEXT="text";
+  static int FLAG_ACTIVITY_NEW_TASK=1;
+  String action,extra; Class<?> target;
+  Intent(Context context,Class<?> type){target=type;}
+  Intent setAction(String value){action=value;return this;}
+  Intent setType(String value){return this;}
+  Intent putExtra(String key,String value){extra=value;return this;}
+  Intent addFlags(int value){return this;}
+  String getAction(){return action;}
+  CharSequence getCharSequenceExtra(String key){return extra;}
+}
+class Activity extends Context {
+  Intent intent; boolean finished,opened,started,refuse;
+  Intent getIntent(){return intent;}
+  java.io.File getFilesDir(){return new java.io.File(".");}
+  void onCreate(Bundle state){}
+  void finish(){finished=true;}
+  void startActivity(Intent i){opened=i.target==MainActivity.class;}
+  void startService(Intent i){throw new AssertionError();}
+  void startForegroundService(Intent i){
+    if(prefs.ids.isEmpty() || i.target!=DownloadService.class) throw new AssertionError();
+    if(refuse) throw new IllegalStateException();
+    started=true;
+  }
+  static void share(String text,boolean post,boolean refused){
+    ShareActivity screen=new ShareActivity();
+    screen.intent=new Intent(screen,ShareActivity.class).setAction(Intent.ACTION_SEND).putExtra(Intent.EXTRA_TEXT,text);
+    screen.refuse=refused;
+    screen.onCreate(null);
+    if(!screen.finished || screen.opened==post || screen.started!=(post&&!refused)) throw new AssertionError(text);
+  }
+  public static void main(String[] args){
+    share("Read this https://x.com/recs/status/123?t=tracking",true,false);
+    share("https://mobile.twitter.com/i/web/status/456 https://x.com/a/status/123",true,false);
+    share("https://x.com/user/status/789/photo/1",true,true);
+    share("https://archiveofourown.org/works/10",false,false);
+    share("https://x.com.other.example/user/status/999",false,false);
+    if(!prefs.ids.toString().equals("[123, 456, 789]")) throw new AssertionError(prefs.ids);
+  }
+}`;
+  const dir = mkdtempSync(join(tmpdir(), 'folio-share-'));
+  try {
+    writeFileSync(join(dir, 'ShareActivity.java'), java);
+    writeFileSync(join(dir, 'archive.db'), '');
+    const built = spawnSync('javac', ['ShareActivity.java'], {cwd:dir,encoding:'utf8'});
+    assert.equal(built.status, 0, built.stderr);
+    const run = spawnSync('java', ['-cp', dir, 'Activity'], {cwd:dir,encoding:'utf8'});
+    assert.equal(run.status, 0, run.stderr);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});
+
 // Execute the real lifetime/ownership methods. Android rendering is not mocked
 // into a claim about device scheduling; those checks still need a device.
 test('closing and recreating a screen retains one runtime and queue; cold service needs no screen', t => {

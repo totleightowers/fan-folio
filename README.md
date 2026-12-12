@@ -37,7 +37,9 @@ paragraphs.
 - **Polite syncing**: a single-connection fetcher with human-shaped pacing,
   exponential backoff, and penalties that survive a restart.
 - **Recommendations from X/Twitter**: share a public post to Fan Folio on
-  Android or paste its link into **+ → Add link**. Downloads groups the linked
+  Android to queue it and stay in the app you're sharing from. You can share
+  several posts in succession. Pasting a post URL into **+ → Add link** in
+  Fan Folio opens Downloads instead. Downloads groups the linked
   AO3 works into one job, skipping duplicates and works already saved or
   deleted. Only links in the public post are checked. Replies, profiles and
   private posts are outside its scope.

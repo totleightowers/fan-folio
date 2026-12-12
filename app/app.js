@@ -2504,8 +2504,8 @@ const jobs = createQueue({
     // Pause/Stop may have arrived while this request waited for its paced turn.
     if (jobs.details(job.id)?.state !== 'running') return { deferred: true };
     // A work queued elsewhere or imported since this batch was assembled is
-    // already saved. Automatic downloads must not fetch another copy.
-    if (isAutoDownload(job)) {
+    // already saved. Multiple shared posts can recommend the same work.
+    if (isAutoDownload(job) || job.source?.kind === 'post') {
       const out = JSON.parse(window.ArchiveNative.query(
         'SELECT 1 FROM chapters WHERE work_id = ? LIMIT 1', JSON.stringify([String(workId)])));
       if (out.rows?.length) return {};
@@ -2795,6 +2795,7 @@ function retryJobItems(id, workIds = null) {
 let lastSaid = '';
 
 window.__wakeDownloads = () => {
+  window.__queueSharedPosts();
   lastSaid = '';
   sayWhatIsHappening();
   downloadsReady(window.__downloadsPending());
@@ -3353,8 +3354,9 @@ let restoringQueue = false;
 function keepQueue() {
   if (restoringQueue) return;
   const list = jobs.save();
-  if (isNative && saveMeta(QUEUE_KEY, JSON.stringify(list))) return;
+  if (isNative && saveMeta(QUEUE_KEY, JSON.stringify(list))) return true;
   save(JOBS_KEY, list);            // no library open, or not the app at all
+  return false;
 }
 
 function storedQueue() {
@@ -6939,18 +6941,37 @@ window.__signedIn = (ok) => {
 
 const addDialog = $('#addwork');
 
-function startPost(postId) {
+function startPost(postId, background = false) {
   if (!isNative) { toast('Open this post in the Android app'); return; }
-  closeSheet(addDialog);
-  go('activity');
+  if (!background) {
+    closeSheet(addDialog);
+    go('activity');
+  }
   if (jobs.list().some(j => j.source?.kind === 'post' && j.source.postId === postId
       && !['done', 'cancelled'].includes(j.state))) {
-    toast('This post is already in Downloads');
+    if (!background) toast('This post is already in Downloads');
     return;
   }
   const id = jobs.add({ author: 'X post', part: postId, source: { kind: 'post', postId }, open: true });
-  void readPostLinks(id, postId);
+  // Apply a pending cold-start Pause or Stop before starting any lookup.
+  queueMicrotask(() => readPostLinks(id, postId));
 }
+
+// Android can receive several shares before this page is ready. Acknowledge
+// only the IDs in this snapshot, after their jobs are safely in SQLite.
+window.__queueSharedPosts = () => {
+  const native = window.ArchiveNative;
+  if (!native?.sharedPosts || !nativeStatus().hasDatabase) return;
+  const ids = JSON.parse(native.sharedPosts());
+  if (!Array.isArray(ids) || !ids.length) return;
+  for (const id of ids) startPost(id, true);
+  if (keepQueue()) {
+    for (const id of ids) native.postQueued(id);
+    // A repeated share can have replaced the paused notification.
+    lastSaid = '';
+    sayWhatIsHappening();
+  }
+};
 
 async function readPostLinks(id, postId) {
   const check = async () => {
@@ -7216,6 +7237,7 @@ async function start() {
       autoDownloads.start();
       // Restore held first so a cold Pause/Stop cannot make even one request.
       resumeJobs(Boolean(command));
+      window.__queueSharedPosts();
       if (['__pauseAll', '__resumeAll', '__stopAll'].includes(command)) window[command]();
       autoDownloads.refresh();
       downloadsReady(window.__downloadsPending());

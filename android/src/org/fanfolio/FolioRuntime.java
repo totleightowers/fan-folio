@@ -224,12 +224,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
     }
 
     private void deliverCommand() {
+        if (hasSharedPosts()) toPage("window.__queueSharedPosts && window.__queueSharedPosts()");
         String command = pendingCommand.getAndSet(null);
         if (command != null) web.evaluateJavascript(
             "window." + command + " && window." + command + "(); window.__downloadsPending && window.__downloadsPending()",
             new android.webkit.ValueCallback<String>() { @Override public void onReceiveValue(String value) {
                 if ("false".equals(value)) DownloadService.workerReady(false);
             }});
+    }
+
+    private boolean hasSharedPosts() {
+        return db != null && !ShareActivity.inbox(this).getAll().isEmpty();
     }
 
     static void tick() {
@@ -1173,6 +1178,25 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
     public class Bridge {
         @JavascriptInterface
+        public String sharedPosts() {
+            mustBeOurPage();
+            java.util.Map<String, ?> posts = ShareActivity.inbox(FolioRuntime.this).getAll();
+            java.util.List<String> ids = new java.util.ArrayList<>(posts.keySet());
+            java.util.Collections.sort(ids, new java.util.Comparator<String>() {
+                @Override public int compare(String a, String b) {
+                    return Long.compare((Long) posts.get(a), (Long) posts.get(b));
+                }
+            });
+            return new org.json.JSONArray(ids).toString();
+        }
+
+        @JavascriptInterface
+        public void postQueued(String id) {
+            mustBeOurPage();
+            ShareActivity.inbox(FolioRuntime.this).edit().remove(id).apply();
+        }
+
+        @JavascriptInterface
         public String takeDownloadCommand() {
             mustBeOurPage();
             String command = pendingCommand.getAndSet(null);
@@ -1269,8 +1293,11 @@ public class FolioRuntime extends android.content.ContextWrapper {
             DownloadDiagnostics.event("js_ready", "pending", pending);
             runOnUiThread(new Runnable() { @Override public void run() {
                 ready = true;
+                // A share may arrive between JS restoring its queue and this
+                // callback running. Keep the service alive for that handoff.
+                boolean incoming = hasSharedPosts();
                 deliverCommand();
-                DownloadService.workerReady(pending);
+                DownloadService.workerReady(pending || incoming);
             }});
         }
 
@@ -2177,7 +2204,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 android.content.ContentValues v = new android.content.ContentValues();
                 v.put("key", key);
                 v.put("value", value);
-                db.insertWithOnConflict("meta", null, v, SQLiteDatabase.CONFLICT_REPLACE);
+                if (db.insertWithOnConflict("meta", null, v, SQLiteDatabase.CONFLICT_REPLACE) == -1)
+                    return errorJson("Could not save library metadata");
                 return "{\"ok\":true}";
             } catch (Exception e) {
                 return errorJson(String.valueOf(e.getMessage()));

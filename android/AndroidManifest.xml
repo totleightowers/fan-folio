@@ -127,11 +127,16 @@
                 <data android:pathPattern="/collections/.*/works/.*" />
             </intent-filter>
 
-            <!--
-                Sharing a link into the app. This needs no verification and
-                works everywhere, so it is the reliable route: share from the
-                browser, pick Fan Folio, and the work is fetched.
-            -->
+        </activity>
+
+        <!-- Keep the share receiver outside the reader's singleTask stack. -->
+        <activity
+            android:name=".ShareActivity"
+            android:exported="true"
+            android:theme="@android:style/Theme.NoDisplay"
+            android:taskAffinity=""
+            android:noHistory="true"
+            android:excludeFromRecents="true">
             <intent-filter>
                 <action android:name="android.intent.action.SEND" />
                 <category android:name="android.intent.category.DEFAULT" />

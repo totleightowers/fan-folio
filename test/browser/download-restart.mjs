@@ -37,6 +37,8 @@ const server = createServer(async (req,res) => {
             html:'<p><a href="https://t.co/abc">fic</a> <a href="https://ao3.org/works/1">same</a> <a href="https://ao3.org/works/2">another</a></p>'})},
           'short:abc': {status:301, body:'https://archiveofourown.org/works/1'},
           'post:456': {status:404, body:''},
+          'post:789': {status:200, body:JSON.stringify({url:'https://x.com/recs/status/789',
+            html:'<p><a href="https://ao3.org/works/2">also recommended</a></p>'})},
         };
         assert.ok(responses[args[0]]);
         nativeResponses.set(++nativeSerial,responses[args[0]]);
@@ -99,10 +101,11 @@ const origin=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch();
 const context=await browser.newContext();
 let page;
-async function open(command='',cooldown=0,nativeTransport=false) {
+async function open(command='',cooldown=0,nativeTransport=false,shares=[]) {
   ready.length=0;
   page=await context.newPage();
-  await page.addInitScript(({command,cooldown,nativeTransport})=>{
+  await page.addInitScript(({command,cooldown,nativeTransport,shares})=>{
+    window.shared = shares;
     window.testTime=Date.parse('2026-10-03T12:00:00Z');
     Date.now=()=>window.testTime;
     Math.random=()=>0;
@@ -112,6 +115,12 @@ async function open(command='',cooldown=0,nativeTransport=false) {
     window.ArchiveNative=new Proxy({
       status:()=>JSON.stringify({hasDatabase:true,search:true,nativeArchiveRequests:nativeTransport}),signedIn:()=>true,
       takePendingOpen:()=>'',takePendingLink:()=>'',databaseSize:()=>1,
+      sharedPosts:()=>JSON.stringify(window.shared),
+      postQueued:id=>{
+        const row=JSON.parse(bridge('query')("SELECT value FROM meta WHERE key='queue'",'[]')).rows[0];
+        if (!JSON.parse(row.value).some(job=>job.source?.postId===id)) throw new Error('Share acknowledged before queue save');
+        window.shared=window.shared.filter(post=>post!==id);
+      },
       takeDownloadCommand:()=>command,
       ...Object.fromEntries(['query','saveMeta','saveWork','downloadsReady','workFinished','downloadDiagnostic','exportDownloadDiagnostics','startArchiveRequest','startPostRequest','takeArchiveResponse'].map(method=>[method,bridge(method)])),
     },{get:(target,key)=>target[key]||(()=>'{}')});
@@ -122,7 +131,7 @@ async function open(command='',cooldown=0,nativeTransport=false) {
         return ordinaryFetch(input,...args);
       };
     }
-  },{command,cooldown,nativeTransport});
+  },{command,cooldown,nativeTransport,shares});
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
   await page.goto(origin);
@@ -276,6 +285,22 @@ try {
   await page.evaluate(()=>window.__openLink('https://x.com/recs/status/456'));
   await page.waitForFunction(()=>!window.__downloadsPending());
   assert.match(saved().at(-1).issue,/public/);
+  await page.close(); requests.length=0; postRequests.length=0;
+  db.exec('DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;');
+  await open('__pauseAll',0,true,['123','789']);
+  assert.deepEqual(await page.evaluate(()=>window.shared),[]);
+  assert.deepEqual(saved().map(j=>j.state),['paused','paused']);
+  assert.deepEqual(postRequests,[],'cold pause applies before looking up shared posts');
+  await page.evaluate(()=>{ window.shared=['123','456']; window.__queueSharedPosts(); });
+  assert.deepEqual(saved().map(j=>j.source.postId),['123','789','456'],'new share retained and repeated share deduplicated');
+  assert.equal(saved()[0].state,'paused');
+  assert.deepEqual(await page.evaluate(()=>window.shared),[]);
+  assert.ok(await page.locator('#home').isVisible(),'background shares leave the current view alone');
+  await page.evaluate(()=>window.__resumeAll());
+  for(let n=0;n<15 && await page.evaluate(()=>window.__downloadsPending());n++) await tick(600000);
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.deepEqual(requests.sort(),['/works/1','/works/2'],'overlapping recommendations download once');
+  assert.equal(saved().find(j=>j.source.postId==='789').added,1);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Cold Pause/Stop, saved pause, cooldown, remaining-only downloads and persistent download-all toggle passed');
 } finally { await browser.close();await new Promise(resolve=>server.close(resolve));db.close(); }
