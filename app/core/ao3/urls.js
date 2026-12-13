@@ -99,6 +99,10 @@ export function userWorks(user, page = 1) {
   return `${ORIGIN}/users/${enc(user)}/works?page=${Number(page)}`;
 }
 
+export function authorSubscriptions(user, page = 1) {
+  return `${ORIGIN}/users/${enc(user)}/subscriptions?type=users&page=${Number(page)}`;
+}
+
 export function bookmarks(user, page = 1) {
   return `${ORIGIN}/users/${enc(user)}/bookmarks?page=${Number(page)}`;
 }

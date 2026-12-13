@@ -19,6 +19,7 @@ import { customTheme, isDark, CUSTOM_THEME_TOKENS } from './core/theme.js';
 import { createImageCollector, brokenStoredImages, imageRetryStatus, imageResult } from './core/images.js';
 import { downloadStatus, downloadIdentity, downloadFailure } from './core/downloads.js';
 import { walkHistory } from './core/sync/history.js';
+import { knownWips, needsUpdate, walkSubscriptions } from './core/sync/updates.js';
 import { jobSource } from './core/sync/job-source.js';
 import { postIdFrom, postWorks } from './core/post-links.js';
 import { requestPost, workIdForChapter } from './api.js';
@@ -2510,7 +2511,10 @@ const jobs = createQueue({
         'SELECT 1 FROM chapters WHERE work_id = ? LIMIT 1', JSON.stringify([String(workId)])));
       if (out.rows?.length) return {};
     }
-    return addWork(String(workId)).catch((e) => {
+    const check = job.source?.kind === 'wips' ? {
+      shouldSave: meta => needsUpdate(savedWorkStats([workId]).get(String(workId)), meta),
+    } : undefined;
+    return addWork(String(workId), check).catch((e) => {
       if (/answered 429|rate limit|too many requests/i.test(String(e?.message))) slowDown();
       throw e;
     });
@@ -2539,7 +2543,7 @@ const jobs = createQueue({
     lastDownloadProgress = Date.now();
     try { downloadDiagnostic('queue_progress', diagnosticProgress(e.job)); } catch { /* diagnostic only */ }
     if (e.type === 'progress') {
-      toast(`${e.job.author} · ${e.job.part}: ${e.job.added} of ${e.job.total}`
+      toast(`${e.job.author} · ${e.job.part}: ${e.job.done} of ${e.job.total}`
         + (e.job.failed ? ` (${e.job.failed} unavailable)` : ''));
       /* A download of an author's catalogue runs for an hour, and the shelves
          it is filling were only redrawn when the whole thing ended — so the
@@ -2561,7 +2565,7 @@ const jobs = createQueue({
        * added", which reads as nothing having happened.
        */
       toast(`${e.job.author} · ${e.job.part}: `
-        + (e.job.say ?? `finished, ${e.job.added} added`));
+        + (e.job.say || resultCounts(e.job)));
       if (e.job.failed && e.job.lastError) {
         setJobError(`${e.job.author} · ${e.job.part}: ${e.job.failed} skipped — ${e.job.lastError}`, e.job.id);
       }
@@ -2739,6 +2743,7 @@ function openLibraryAs(patch) {
  */
 async function runAgain(job) {
   const source = jobSource(job);
+  if (source.kind === 'wips' || source.kind === 'subscriptions') return startUpdateCheck(source.kind);
   if (source.kind === 'post') { startPost(source.postId); return; }
   if (source.kind === 'epub') { $('#import-epubs').click(); return; }
   if (isStubsJob(job) || ['saved', 'saved-auto'].includes(source.kind)) {
@@ -2804,8 +2809,13 @@ window.__wakeDownloads = () => {
 /* How a single job describes itself. A job still reading a list has nothing
    to count towards, and a bookmark reconciliation never will — reported as
    "0 of ?" for the tens of minutes it takes, which is saying nothing. */
+function resultCounts(job) {
+  return `${job.added} downloaded` + (job.unchanged ? ` · ${job.unchanged} unchanged` : '');
+}
+
 const oneJobSaid = (j) => `${j.author} · ${j.part} — ` + (
-  j.total ? `${j.added} of ${j.total}`
+  j.open && j.source.kind === 'subscriptions' ? j.say || 'reading subscriptions'
+    : j.total ? `${j.done} of ${j.total}`
     : j.page ? `page ${j.page}${j.pages ? ` of ${j.pages}` : ''}`
     : 'reading the list');
 
@@ -2847,7 +2857,7 @@ function sayWhatIsHappening() {
       const mine = list.filter((j) => runJobs.has(j.id));
       const added = mine.reduce((n, j) => n + (Number(j.added) || 0), 0);
       const missing = mine.reduce((n, j) => n + Math.max(Number(j.failed) || 0, Number(j.unfinished) || 0) + (Number(j.stopped) || 0), 0);
-      const outcome = mine.map((j) => j.say).filter(Boolean).at(-1);
+      const outcome = mine.map((j) => j.unchanged ? resultCounts(j) : j.say).filter(Boolean).at(-1);
       runJobs = new Set();
       if (mine.some(j => j.issue)) {
         workFinished(`${fmt(added)} downloaded · a listing could not be completed`, true);
@@ -2865,7 +2875,7 @@ function sayWhatIsHappening() {
   }
 
   for (const j of busy) runJobs.add(j.id);
-  const left = busy.reduce((n, j) => n + Math.max(0, j.total - j.added), 0);
+  const left = busy.reduce((n, j) => n + j.waiting, 0);
   /* Why nothing appears to be happening, when nothing is. A job waiting out a
      cool-off looks identical to a job that has died. */
   const waiting = busy.some((j) => j.retrying) ? ' · archive busy, trying again'
@@ -2945,7 +2955,8 @@ function queueSeries(plan) {
 let jobShowing = { id: null, filter: 'all', page: 0 };
 let jobDetailRequest = 0;
 const JOB_PAGE_SIZE = 50;
-const jobItemGroup = item => ['downloaded', 'version'].includes(item.state) ? 'downloaded'
+const jobItemGroup = item => item.state === 'unchanged' ? 'unchanged'
+  : ['downloaded', 'version'].includes(item.state) ? 'downloaded'
   : ['failed', 'stopped'].includes(item.state) ? 'failed' : 'waiting';
 
 function jobForScope(scope) {
@@ -2973,7 +2984,7 @@ function paintJobCollection() {
   const job = jobForScope(scope);
   $('#job-collection').setAttribute('aria-label', scope.label);
   $('#job-collection-details').hidden = !job;
-  const counts = { downloaded: 0, waiting: 0, failed: 0 };
+  const counts = { downloaded: 0, unchanged: 0, waiting: 0, failed: 0 };
   for (const item of job?.items ?? []) counts[jobItemGroup(item)]++;
   $('#job-collection-summary').textContent = !job
     ? scope.downloadedIds
@@ -2981,7 +2992,7 @@ function paintJobCollection() {
       : 'Job record removed. Its exact downloaded-work list is unavailable.'
     : !job.historyComplete && !counts.downloaded
       ? 'This older job did not retain its downloaded-work IDs. Its exact downloaded-work list is unavailable. Open Details & retry for any remaining records.'
-      : `${counts.downloaded} downloaded · ${counts.waiting} pending · ${counts.failed} need attention.`
+      : `${resultCounts(job)} · ${counts.waiting} pending · ${counts.failed} need attention.`
         + (job.historyComplete ? '' : ' This older job’s history is incomplete; only recorded downloads are shown.');
   $('#job-collection-details').onclick = () => openJob(job.id);
 }
@@ -3007,11 +3018,11 @@ async function paintJobDetail() {
   }
   $('#job-filters').hidden = false;
   $('#job-title').textContent = `${job.author || 'Download job'} · ${job.part || 'works'}`;
-  const counts = { downloaded: 0, waiting: 0, failed: 0 };
+  const counts = { downloaded: 0, unchanged: 0, waiting: 0, failed: 0 };
   for (const item of job.items) counts[jobItemGroup(item)]++;
   const status = downloadStatus([job], { coolUntil });
   $('#job-summary').textContent = isEpubJob(job) && job.say ? job.say
-    : `${status.title} · ${counts.downloaded} downloaded · ${counts.waiting} pending · ${counts.failed} need attention`;
+    : `${status.title} · ${resultCounts(job)} · ${counts.waiting} pending · ${counts.failed} need attention`;
   if (job.issue) $('#job-summary').textContent += ` · ${job.issue}`;
   $('#job-history-note').hidden = job.historyComplete;
   $('#job-history-note').textContent = 'This older job did not retain its complete work list. Only recorded works can be shown; the summary on Downloads still has its original counts.';
@@ -3031,7 +3042,8 @@ async function paintJobDetail() {
     const selected = button.dataset.jobFilter === jobShowing.filter;
     button.setAttribute('aria-pressed', String(selected)); button.classList.toggle('on', selected);
     const filter = button.dataset.jobFilter;
-    const labels = { all: 'All', downloaded: 'Downloaded', waiting: 'Pending', failed: 'Needs attention' };
+    if (filter === 'unchanged') button.hidden = !counts.unchanged;
+    const labels = { all: 'All', unchanged: 'Unchanged', downloaded: 'Downloaded', waiting: 'Pending', failed: 'Needs attention' };
     button.textContent = `${labels[filter]} (${filter === 'all' ? job.items.length : counts[filter]})`;
   }
   const start = jobShowing.page * JOB_PAGE_SIZE;
@@ -3059,6 +3071,7 @@ async function paintJobDetail() {
       by.textContent = identity.by;
       const state = document.createElement('p'); state.className = 'job-work-state';
       state.textContent = item.state === 'version' ? 'Imported as an earlier version'
+        : item.state === 'unchanged' ? 'Already up to date'
         : item.state === 'downloaded' ? (work?.has_text ? 'Downloaded · available to read' : 'Downloaded in this job · no current copy in your visible library')
         : item.state === 'stopped' ? 'Stopped before downloading'
         : item.state === 'failed' ? `${downloadFailure(item.error)}${work?.has_text ? ' · your saved copy is still available' : ''}`
@@ -3116,6 +3129,74 @@ function paintDownloadStatus() {
 $('#downloads-pause').onclick = () => { window.__pauseAll(); paintJobs(); };
 $('#downloads-resume').onclick = () => { window.__resumeAll(); paintJobs(); };
 $('#downloads-library').onclick = () => openLibraryAs({ availability: 'held', sort: 'added' });
+for (const kind of ['wips', 'subscriptions']) {
+  const button = $('#check-' + kind);
+  button.hidden = !isNative;
+  button.onclick = () => startUpdateCheck(kind);
+}
+
+let startingSubscriptions = false;
+async function startUpdateCheck(kind) {
+  if (!isNative) return;
+  if (jobs.list().some(j => j.source.kind === kind && !['done', 'cancelled'].includes(j.state))) {
+    toast('This check is already in Downloads');
+    return;
+  }
+  if (kind === 'wips') {
+    try {
+      const workIds = knownWips((sql, args) => {
+        const out = JSON.parse(window.ArchiveNative.query(sql, JSON.stringify(args)));
+        if (out.error) throw new Error(out.error);
+        return out.rows;
+      });
+      if (!workIds.length) { toast('No known works in progress'); return; }
+      jobs.add({ author: 'Works in progress', part: 'updates', source: { kind }, workIds });
+    } catch (error) { toast(error.message); }
+    return;
+  }
+  if (!signedIn()) { showAccountForDownloads(); return; }
+  if (startingSubscriptions) return;
+  startingSubscriptions = true;
+  try {
+    if (!prefs.archiveUser) toast('Checking your AO3 account…');
+    const user = await whoAmI();
+    const id = jobs.add({ author: 'Subscribed authors', part: 'works', source: { kind, user }, open: true });
+    void runSubscriptions(id);
+  } catch (error) { toast(error.message); }
+  finally { startingSubscriptions = false; }
+}
+
+async function runSubscriptions(id) {
+  try {
+    if (!await jobs.waitUntilRunnable(id)) return;
+    const job = jobs.list().find(j => j.id === id);
+    if (!signedIn() || job.source.user !== await whoAmI()) throw new Error('Sign in to the original AO3 account to check subscriptions.');
+    const count = await walkSubscriptions({
+      user: job.source.user, cursor: job.cursor,
+      read: url => archivePage(url, { jobId: id }), runnable: () => jobs.waitUntilRunnable(id),
+      blocked: name => blockedNames().has(name),
+      note: info => jobs.note(id, info),
+      keep: works => {
+        const ids = needsFetching(works);
+        if (!ids.length) return;
+        const wanted = new Set(ids);
+        saveStubs(asStubs(works.filter(w => wanted.has(String(w.workId)))));
+        jobs.append(id, ids);
+      },
+    });
+    if (jobs.isStopped(id)) return;
+    const checked = jobs.list().find(j => j.id === id);
+    const say = !count ? 'No subscribed authors to check'
+      : checked.total || checked.issue ? null : 'All subscribed authors are up to date';
+    jobs.note(id, { cursor: null, say: say || '' });
+  } catch (error) {
+    if (!jobs.isStopped(id)) jobs.note(id, { issue: error.message, say: 'Author check incomplete' });
+  } finally {
+    jobs.seal(id);
+    keepQueue();
+  }
+}
+
 const diagnosticsExport = $('#downloads-diagnostics-export');
 $('#download-diagnostics').hidden = !isNative;
 diagnosticsExport.onclick = () => {
@@ -3233,7 +3314,9 @@ function paintJobs() {
       : null;
     /* A total lost by the older fault cannot come back, and "36 of 0" reads as
        a job asked for nothing that did thirty-six anyway. */
-    const count = isEpubJob(job) && job.say ? job.say : counting
+    const count = job.source.kind === 'wips' ? `${job.done} of ${job.total} checked · ${resultCounts(job)}`
+      : job.source.kind === 'subscriptions' && job.open ? (job.say || 'Reading subscriptions…') + (job.total ? ' · ' + resultCounts(job) : '')
+      : isEpubJob(job) && job.say ? job.say : counting
       ? (walking ? `reading ${walking}…`
         : job.source?.kind === 'post' ? 'checking post links…'
         : job.part === 'works' ? 'reading their works…' : 'reading their bookmarks…')
@@ -3394,8 +3477,11 @@ function resumeJobs(hold = false) {
      */
     let left = ids;
     try {
-      const held = heldWithText(ids, { unknownIsHeld: false });
-      left = ids.filter((id) => !held.has(id));
+      // A saved copy is precisely what may need updating after a restart.
+      if (!['wips', 'subscriptions'].includes(jobSource(job).kind)) {
+        const held = heldWithText(ids, { unknownIsHeld: false });
+        left = ids.filter((id) => !held.has(id));
+      }
     } catch {
       /* Asking is an optimisation; failing to ask is not a reason to abandon
          somebody's queue. The worst it costs is fetching something twice. */
@@ -3443,7 +3529,9 @@ function resumeJobs(hold = false) {
      * walk entirely: what it had already queued was kept, and the pages it
      * had not reached yet were simply forgotten.
      */
-    if (job.open && isNative && jobSource(job).kind === 'post') {
+    if (job.open && isNative && jobSource(job).kind === 'subscriptions') {
+      void runSubscriptions(id);
+    } else if (job.open && isNative && jobSource(job).kind === 'post') {
       void readPostLinks(id, job.source.postId);
     } else if (job.open && isNative && signedIn() && jobSource(job).kind === 'history') {
       runHistorySync(id).catch(() => {});
@@ -4455,18 +4543,26 @@ function paced(run) {
   })();
 }
 
-async function archivePage(url, { attempts = 4 } = {}) {
+async function archivePage(url, { attempts = 4, jobId = null } = {}) {
   let failure;
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt) await wait(retryDelay(attempt));
     try {
       const response = await paced(async () => {
+        if (jobId !== null && jobs.isStopped(jobId)) throw new Error('Stopped');
+        if (jobId !== null && ['paused', 'pausing'].includes(jobs.list().find(j => j.id === jobId)?.state)) return null;
         const res = await archiveRequest(url);
         const body = await res.text();
         // Publish a rate-limit cooldown before releasing the next request's turn.
         if (res.status === 429) slowDown();
         return { res, body };
       });
+      // Release the pacing lock while paused, including between retry attempts.
+      if (!response) {
+        if (!await jobs.waitUntilRunnable(jobId)) throw new Error('Stopped');
+        attempt--;
+        continue;
+      }
       if (response.res.ok) return response.body;
       failure = new Error(`the archive answered ${response.res.status}`);
     } catch (e) {
@@ -4795,21 +4891,26 @@ function deletedAmong(ids) {
   return gone;
 }
 
+function savedWorkStats(ids) {
+  const known = new Map();
+  if (!nativeStatus().hasDatabase) return known;
+  for (let i = 0; i < ids.length; i += 400) {
+    const block = ids.slice(i, i + 400);
+    const marks = block.map(() => '?').join(',');
+    const out = JSON.parse(window.ArchiveNative.query(
+      `SELECT w.work_id, w.updated, w.published, w.downloaded_at, w.words, w.complete,
+        w.chapters_planned, w.hidden,
+        (SELECT count(*) FROM chapters c WHERE c.work_id = w.work_id) AS saved_chapters
+       FROM works w WHERE w.work_id IN (${marks})`, JSON.stringify(block.map(String))));
+    if (out.error) throw new Error(out.error);
+    for (const row of out.rows ?? []) known.set(String(row.work_id), row);
+  }
+  return known;
+}
+
 function needsFetching(works) {
   const ids = works.map((w) => String(w.workId));
-  const known = new Map();
-  if (nativeStatus().hasDatabase) {
-    for (let i = 0; i < ids.length; i += 400) {
-      const block = ids.slice(i, i + 400);
-      const marks = block.map(() => '?').join(',');
-      try {
-        const out = JSON.parse(window.ArchiveNative.query(
-          `SELECT work_id, has_text, updated FROM works WHERE work_id IN (${marks})`,
-          JSON.stringify(block.map(String))));
-        for (const row of out.rows ?? []) known.set(String(row.work_id), row);
-      } catch { /* nothing known: everything is asked for, which is safe */ }
-    }
-  }
+  const known = savedWorkStats(ids);
 
   /* A deleted work has no row, so "never seen" would be true of it and every
      walk would fetch it back. This is where that is stopped, once, for every
@@ -4825,10 +4926,7 @@ function needsFetching(works) {
     if (gone.has(String(w.workId))) return false;
     if (isHidden(w.authors, unwanted)) return false;
     const held = known.get(String(w.workId));
-    if (!held) return true;                       // never seen
-    if (!held.has_text) return true;              // described, not held
-    const listed = blurbDate(w);
-    return Boolean(listed && held.updated && listed > held.updated);
+    return !held?.hidden && needsUpdate(held, { ...w, updated: blurbDate(w) });
   }).map((w) => String(w.workId));
 }
 

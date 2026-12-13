@@ -1187,12 +1187,11 @@ test('asking about an author queues the works, not just their titles', () => {
  * so opening their author could never fetch them.
  */
 test('an index says what is worth asking the archive for', () => {
-  const fn = js.slice(js.indexOf('function needsFetching('));
-  const body = fn.slice(0, fn.indexOf('\n}\n'));
-  assert.match(body, /if \(!held\.has_text\) return true/,
-    'a work described but not held is worth a request');
-  assert.match(body, /listed && held\.updated && listed > held\.updated/,
-    'so is one the index says changed after the copy on disk');
+  const body = js.slice(js.indexOf('function savedWorkStats('), js.indexOf('function heldWithText('));
+  assert.match(body, /count\(\*\) FROM chapters c WHERE c.work_id = w.work_id/,
+    'the real chapter count takes precedence over a stale download flag');
+  assert.match(body, /needsUpdate\(held, .*updated: blurbDate\(w\)/,
+    'compare the listed date and chapter statistics with the saved copy');
   assert.match(body, /work_id IN \(\$\{marks\}\)/,
     'and the checking is one query, not one per work');
   assert.ok(!/workIsHeld/.test(body),
@@ -1213,7 +1212,7 @@ test('a listing date can be compared with a stored one', async () => {
 test('progress is reported as it happens', () => {
   const wiring = js.slice(js.indexOf('const jobs = createQueue('));
   const body = wiring.slice(0, wiring.indexOf('\n});'));
-  assert.match(body, /e\.job\.added.*e\.job\.total/s, 'each work says which of how many');
+  assert.match(body, /e\.job\.done.*e\.job\.total/s, 'each work says which of how many');
   assert.match(body, /keepQueue\(\)/,
     'and what is left survives the app closing');
 });
@@ -1725,7 +1724,7 @@ test('everything asked of the archive shares one pace', () => {
   assert.match(body, /coolUntil - now/, 'and a cool-off everything honours');
 
   const page = js.slice(js.indexOf('async function archivePage('));
-  assert.match(page.slice(0, page.indexOf('\n}\n')), /paced\(async \(\) => \{\s*const res = await archiveRequest\(/,
+  assert.match(page.slice(0, page.indexOf('\n}\n')), /paced\(async \(\) => \{[^}]*jobs\.isStopped\(jobId\)[^}]*const res = await archiveRequest\(/,
     'index pages go through it');
   assert.match(js, /runTask: \(workId, job\) => paced\(/, 'and so does every work a job fetches');
 });
@@ -3286,7 +3285,7 @@ test('a shelf of books is not thrown away for having no single file in it', () =
 test('a job that has something to say says it rather than a count', () => {
   const hook = js.slice(js.indexOf("if (e.type === 'finished')"));
   const body = hook.slice(0, hook.indexOf('\n    }'));
-  assert.match(body, /e\.job\.say \?\? `finished, \$\{e\.job\.added\} added`/);
+  assert.match(body, /e\.job\.say \|\| resultCounts\(e\.job\)/);
 
   const fn = js.slice(js.indexOf('async function bringInEpubs(count)'));
   const said = fn.slice(0, fn.indexOf('\n}\n'));

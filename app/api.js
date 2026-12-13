@@ -192,7 +192,7 @@ function payloadFor(workId, w) {
  * names many works at once. Where the link does not carry a work id, the
  * archive is asked rather than guessed at.
  */
-export async function addWork(input) {
+export async function addWork(input, { shouldSave } = {}) {
   const target = linkTarget(input);
 
   if (target.kind === 'external') {
@@ -215,7 +215,7 @@ export async function addWork(input) {
     ? await workIdForChapter(target.chapterId)
     : target.workId;
 
-  return fetchAndSave(workId);
+  return fetchAndSave(workId, shouldSave);
 }
 
 /**
@@ -264,13 +264,18 @@ async function addSeries(seriesId) {
 }
 
 /** One work: fetch the whole thing, parse it, hand it to the shell to store. */
-async function fetchAndSave(workId) {
+async function fetchAndSave(workId, shouldSave) {
   const recovered = await fetchRecoverableWork(workId, {
     request: archiveRequest,
     requestPublic: publicRecoveryRequest,
     onProgress: message => window.dispatchEvent(new CustomEvent('archive-recovery-progress', { detail: { workId, message } })),
   });
   const w = recovered.work;
+  // Reuse the single AO3 response for a check and a save. A recovered copy
+  // cannot establish that an existing download is current.
+  if (shouldSave && recovered.source === 'ao3' && !shouldSave(w.meta)) {
+    return { workId, title: w.title, authors: w.authors, unchanged: true };
+  }
   const payload = { ...payloadFor(workId, w), source: recovered.source, sourceUrl: recovered.sourceUrl };
   const out = JSON.parse(native.saveWork(JSON.stringify(payload)));
   if (out.error) throw new Error(out.error);

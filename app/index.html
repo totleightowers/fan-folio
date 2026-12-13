@@ -187,6 +187,7 @@
     <div id="job-filters" class="collection-shortcuts" aria-label="Works in this job">
       <button class="chip" data-job-filter="all">All</button>
       <button class="chip" data-job-filter="downloaded">Downloaded</button>
+      <button class="chip" data-job-filter="unchanged" hidden>Unchanged</button>
       <button class="chip" data-job-filter="waiting">In progress</button>
       <button class="chip" data-job-filter="failed">Needs attention</button>
     </div>
@@ -207,6 +208,8 @@
         <button id="downloads-resume" class="primary" hidden>Resume all</button>
         <button id="downloads-library" class="ghost">Read downloaded works</button>
         <button id="downloads-add" class="ghost">Add works</button>
+        <button id="check-wips" class="ghost" hidden>Check WIPs</button>
+        <button id="check-subscriptions" class="ghost" hidden>Check subscribed authors</button>
       </div>
     </div>
     <div class="settings-panel"><label class="settings-row setting-toggle">
@@ -216,6 +219,7 @@
     <div id="job-list"></div>
     <details class="download-help">
       <summary>How downloading works</summary>
+      <p class="setting-note">Check WIPs looks for updates to every known unfinished work and downloads any you don’t have yet. Check subscribed authors downloads missing and updated works from the authors you follow on AO3.</p>
       <p class="setting-note">Downloads are paced so the archive is not hammered. Opening a work
         moves it to the front.</p>
       <p class="setting-note">Pause keeps the queue. Stop ends a job and keeps what arrived.</p>

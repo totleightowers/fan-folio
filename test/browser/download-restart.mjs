@@ -47,6 +47,22 @@ const server = createServer(async (req,res) => {
       if (method==='startArchiveRequest') {
         const target=new URL(args[0]);
         assert.equal(target.origin,'https://archiveofourown.org');
+        const dashboard = '<a href="/users/reader">My Dashboard</a>';
+        if (['/', '/users/reader/subscriptions', '/users/writer/works'].includes(target.pathname)) {
+          requests.push(target.pathname + target.search);
+          let body = dashboard;
+          if (target.pathname === '/users/reader/subscriptions') {
+            assert.equal(target.searchParams.get('type'), 'users');
+            body += '<dl class="subscription index group"><dt><a href="/users/writer">writer</a></dt></dl>';
+          }
+          if (target.pathname === '/users/writer/works') {
+            body += '<ol class="work index group">' + [1,2,3,4].map(id =>
+              `<li id="work_${id}"><h4 class="heading"><a href="/works/${id}">Story ${id}</a></h4>
+               <dd class="chapters">2/2</dd><dd class="words">100</dd></li>`).join('') + '</ol>';
+          }
+          nativeResponses.set(++nativeSerial,{status:200,body});
+          return json(nativeSerial);
+        }
         if (target.pathname === '/users/reader/bookmarks') {
           const n = Number(target.searchParams.get('page'));
           assert.ok(n === 1 || n === 2);
@@ -301,6 +317,45 @@ try {
   await page.waitForFunction(()=>!window.__downloadsPending());
   assert.deepEqual(requests.sort(),['/works/1','/works/2'],'overlapping recommendations download once');
   assert.equal(saved().find(j=>j.source.postId==='789').added,1);
+  await page.close(); requests.length = 0;
+  db.exec(`DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;
+    INSERT INTO works(work_id,title,complete,hidden,updated,words,has_text) VALUES
+      ('1','Saved WIP',0,0,'2026-08-26',58834,0), ('2','Known WIP',0,0,'2026-09-01',100,1),
+      ('3','Finished',1,0,'2026-01-01',100,1), ('4','Hidden',0,1,'2026-02-01',100,0),
+      ('epub-local','Local only',0,0,NULL,300,1);
+    INSERT INTO chapters(work_id,number,html,text) VALUES('1',1,'Original','Original'),('1',2,'Second','Second');`);
+  await open('',300000,true);
+  await page.locator('#tabs [data-tab="activity"]').click();
+  await page.locator('#check-wips').click();
+  assert.deepEqual(saved()[0].workIds,['2','1']);
+  await page.locator('#downloads-pause').click();
+  await page.close(); await open('',0,true); await tick(600000);
+  assert.deepEqual(requests,[]);
+  await page.evaluate(()=>window.__resumeAll());
+  for(let n=0;n<10 && await page.evaluate(()=>window.__downloadsPending());n++) await tick(600000);
+  assert.deepEqual(requests,['/works/2','/works/1'],'saved work is still checked after restart');
+  assert.equal(saved()[0].added,1);
+  assert.equal(saved()[0].items.find(item=>item.workId==='1').state,'unchanged');
+  assert.equal(db.prepare("SELECT text FROM chapters WHERE work_id='1' AND number=1").get().text,'Original');
+  await page.locator('#tabs [data-tab="activity"]').click();
+  assert.match(await page.locator('#job-list').innerText(), /2 of 2 checked · 1 downloaded · 1 unchanged/);
+  await page.close(); requests.length = 0;
+  db.exec(`DELETE FROM meta; DELETE FROM works WHERE work_id='2'; DELETE FROM chapters WHERE work_id='2';
+    UPDATE works SET complete=1, words=100, chapters_planned=2 WHERE work_id IN ('1','3');
+    DELETE FROM chapters WHERE work_id='1' AND number=2;
+    INSERT INTO chapters(work_id,number,html,text) VALUES('3',1,'A','A'),('3',2,'B','B');`);
+  await open('',0,true);
+  await page.locator('#tabs [data-tab="activity"]').click();
+  await page.locator('#check-subscriptions').click();
+  for(let n=0;n<16;n++) {
+    await tick(600000);
+    if (requests.length && !await page.evaluate(()=>window.__downloadsPending())) break;
+  }
+  assert.deepEqual(requests.filter(path=>path!=='/'),[
+    '/users/reader/subscriptions?type=users&page=1','/users/writer/works?page=1','/works/1','/works/2'
+  ],'subscription checks fetch missing and updated works, skipping current and hidden works');
+  assert.equal(saved()[0].added,2);
+  assert.equal(saved()[0].state,'done');
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Cold Pause/Stop, saved pause, cooldown, remaining-only downloads and persistent download-all toggle passed');
 } finally { await browser.close();await new Promise(resolve=>server.close(resolve));db.close(); }

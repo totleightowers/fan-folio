@@ -63,14 +63,16 @@ export function createQueue({
     const items = [...j.items.values()];
     const added = items.filter(i => ['downloaded', 'version'].includes(i.state)).length + (j.legacyAdded || 0);
     const stopped = items.filter(i => i.state === 'stopped').length;
+    const unchanged = items.filter(i => i.state === 'unchanged').length;
     const failed = items.filter(i => i.state === 'failed').length + (j.legacyFailed || 0);
     const total = j.historyComplete ? items.length : Math.max(j.wasTotal || 0, items.length + (j.legacyAdded || 0) + (j.legacyFailed || 0));
-    return { total, added, failed, stopped, done: added + failed, waiting: Math.max(0, total - added - failed - stopped) };
+    const done = added + failed + unchanged;
+    return { total, added, failed, stopped, unchanged, done, waiting: Math.max(0, total - done - stopped) };
   };
   const view = (j) => ({
     id: j.id, key: j.key, author: j.author, part: j.part, state: j.state, source: { ...j.source },
     ...counts(j),
-    open: Boolean(j.open), page: j.page ?? 0, pages: j.pages ?? null,
+    ...(j.cursor && { cursor: { ...j.cursor } }), open: Boolean(j.open), page: j.page ?? 0, pages: j.pages ?? null,
     say: j.say ?? null, issue: j.issue ?? null,
     unfinished: j.unfinished?.length ?? 0,
     rounds: j.rounds ?? 0, at: j.at ?? null,
@@ -259,7 +261,8 @@ export function createQueue({
         const identity = {};
         if (result?.title) identity.title = result.title;
         if (Array.isArray(result?.authors)) identity.authors = [...result.authors];
-        itemChange(job, workId, { ...identity, state: 'downloaded', error: null, completedAt: Date.now(), nextRetryAt: null });
+        itemChange(job, workId, { ...identity, state: result?.unchanged ? 'unchanged' : 'downloaded',
+          error: null, completedAt: Date.now(), nextRetryAt: null });
         job.attempt = 0;
       } catch (e) {
         const attempt = job.attempt ?? 0;
@@ -351,7 +354,7 @@ export function createQueue({
       items: initialItems([...(saved.items ?? []).map(item => item.workId).filter(Boolean), ...owed, ...(saved.unfinished ?? [])]),
       historyComplete: Boolean(saved.historyComplete),
       done: 0, added: saved.added ?? 0, failed: saved.failed ?? 0,
-      open: Boolean(saved.open),
+      cursor: saved.cursor, open: Boolean(saved.open),
       page: saved.page ?? 0, pages: saved.pages ?? null,
       rounds: saved.rounds ?? 0, parallel: false, attempt: 0, retrying: null,
       lastError: saved.lastError ?? null,
@@ -371,7 +374,7 @@ export function createQueue({
     });
     for (const item of saved.items ?? []) {
       if (!item?.workId) continue;
-      const state = ['downloaded', 'failed', 'version', 'stopped'].includes(item.state) ? item.state : saved.state === 'cancelled' ? 'stopped' : 'waiting';
+      const state = ['downloaded', 'failed', 'version', 'stopped', 'unchanged'].includes(item.state) ? item.state : saved.state === 'cancelled' ? 'stopped' : 'waiting';
       itemChange(job, item.workId, { ...item, state, workId: String(item.workId) });
     }
     if (job.state === 'cancelled') for (const item of job.items.values()) {
@@ -467,9 +470,10 @@ export function createQueue({
    * failed would sit saying it was still reading for ever.
    */
   /** The walk reporting where it has got to, so a restart can pick it up. */
-  function note(id, { page, pages, say, issue } = {}) {
+  function note(id, { page, pages, say, issue, cursor } = {}) {
     const job = find(id);
     if (!job) return false;
+    if (cursor !== undefined) job.cursor = cursor;
     if (page != null) job.page = page;
     if (pages != null) job.pages = pages;
     /* Some work does not end in a count of downloads. A bookmark list that was
@@ -559,7 +563,7 @@ export function createQueue({
           unfinished: [...(j.unfinished ?? [])],
           total: counts(j).total,
           added: counts(j).added, failed: counts(j).failed,
-          open: Boolean(j.open), page: j.page ?? 0, pages: j.pages ?? null,
+          ...(j.cursor && { cursor: { ...j.cursor } }), open: Boolean(j.open), page: j.page ?? 0, pages: j.pages ?? null,
           rounds: j.rounds ?? 0,
           lastError: j.lastError ?? null,
           say: j.say ?? null, issue: j.issue ?? null,

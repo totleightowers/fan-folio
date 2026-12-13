@@ -5,7 +5,8 @@ export function jobSource(job) {
   if (source?.kind === 'bookmark-list' && source.user) return {
     kind: 'bookmark-list', user: String(source.user), pseud: source.pseud == null ? null : String(source.pseud),
   };
-  if (source?.kind === 'history') return { kind: 'history', user: source.user || null };
+  if (source?.kind === 'wips') return { kind: 'wips' };
+  if (['history', 'subscriptions'].includes(source?.kind)) return { kind: source.kind, user: source.user || null };
   if (source?.kind === 'author' && source.author) return { kind: 'author', author: String(source.author), part: source.part === 'bookmarks' ? 'bookmarks' : 'works' };
   if (source?.kind === 'series' && /^\d+$/.test(String(source.seriesId))) return { kind: 'series', seriesId: String(source.seriesId) };
   if (['bookmarks-new', 'bookmarks-all', 'saved', 'saved-auto', 'epub', 'works'].includes(source?.kind)) return { kind: source.kind };
