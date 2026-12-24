@@ -67,12 +67,15 @@ final class ArchiveHttp {
 
     Page get(String url) throws IOException { return request(url, null, null, false); }
 
-    // Only X's public embed endpoint and individual t.co codes. Never send
+    // Fixed public thread, embed and t.co endpoints only. Never send
     // archive cookies or follow a link to a destination chosen by a post.
     Page postLink(String key) throws IOException {
         boolean shortcut = key.matches("short:[A-Za-z0-9]{1,32}");
+        boolean thread = key.matches("thread:[1-9][0-9]{0,19}");
         HttpUrl url;
-        if (shortcut) {
+        if (thread) {
+            url = HttpUrl.get("https://api.fxtwitter.com/2/thread/" + key.substring(7));
+        } else if (shortcut) {
             url = HttpUrl.get("https://t.co/" + key.substring(6));
         } else if (key.matches("post:[1-9][0-9]{0,19}")) {
             url = HttpUrl.get("https://publish.x.com/oembed").newBuilder()
@@ -82,7 +85,7 @@ final class ArchiveHttp {
         Request request = new Request.Builder().url(url).build();
         try (Response response = client.newCall(request).execute()) {
             if (shortcut || !response.isSuccessful()) return new Page(response, new byte[0]);
-            return new Page(response, read(response, 512 * 1024));
+            return new Page(response, read(response, thread ? 2 * 1024 * 1024 : 512 * 1024));
         }
     }
     Page post(String url, String form, String referer) throws IOException { return request(url, form, referer, false); }

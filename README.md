@@ -41,8 +41,13 @@ paragraphs.
   several posts in succession. Pasting a post URL into **+ → Add link** in
   Fan Folio opens Downloads instead. Downloads groups the linked
   AO3 works into one job, skipping duplicates and works already saved or
-  deleted. Only links in the public post are checked. Replies, profiles and
-  private posts are outside its scope.
+  deleted. The shared thread counts as level one. Fan Folio reads the
+  author's posts in each thread and follows links and quotes through level
+  four. It ignores other people's replies, profiles and private posts.
+  Thread lookups send public post IDs to [FxEmbed](https://api.fxtwitter.com/),
+  without archive cookies. If a thread is unavailable, Fan Folio still checks
+  the quoted post or X's public embed when possible. Downloads flags partial
+  results, including scans that reach 100 thread checks or 256 short links.
 - **Bookmark collections**: while signed in, use **+ → Add link** with an AO3
   user's bookmark-list URL to download the available works, even if they have
   never posted a story. The job appears in Downloads with pause, retry and

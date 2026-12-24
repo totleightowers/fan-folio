@@ -3314,11 +3314,12 @@ function paintJobs() {
       : null;
     /* A total lost by the older fault cannot come back, and "36 of 0" reads as
        a job asked for nothing that did thirty-six anyway. */
-    const count = job.source.kind === 'wips' ? `${job.done} of ${job.total} checked · ${resultCounts(job)}`
+    const count = job.source.kind === 'post' && job.open
+      ? (job.say || 'Checking thread links…') + (job.total ? ' · ' + resultCounts(job) : '')
+      : job.source.kind === 'wips' ? `${job.done} of ${job.total} checked · ${resultCounts(job)}`
       : job.source.kind === 'subscriptions' && job.open ? (job.say || 'Reading subscriptions…') + (job.total ? ' · ' + resultCounts(job) : '')
       : isEpubJob(job) && job.say ? job.say : counting
       ? (walking ? `reading ${walking}…`
-        : job.source?.kind === 'post' ? 'checking post links…'
         : job.part === 'works' ? 'reading their works…' : 'reading their bookmarks…')
       /* Work whose outcome is not a number of downloads says what it was. */
       : !job.total && job.say ? job.say
@@ -7050,7 +7051,7 @@ function startPost(postId, background = false) {
     if (!background) toast('This post is already in Downloads');
     return;
   }
-  const id = jobs.add({ author: 'X post', part: postId, source: { kind: 'post', postId }, open: true });
+  const id = jobs.add({ author: 'X thread', part: postId, source: { kind: 'post', postId }, open: true });
   // Apply a pending cold-start Pause or Stop before starting any lookup.
   queueMicrotask(() => readPostLinks(id, postId));
 }
@@ -7083,19 +7084,28 @@ async function readPostLinks(id, postId) {
     });
   };
   try {
-    const { workIds, failed } = await postWorks(postId, {
+    let skippedDeleted = false;
+    const { workIds, failed, incomplete } = await postWorks(postId, {
       request: async key => { await check(); return requestPost(key); },
       resolveChapter: chapter => resolve(() => workIdForChapter(chapter)),
       resolveSeries: series => resolve(async () => (await addWork(AO3 + '/series/' + series)).workIds),
+      onProgress: async ({ level, checked, workIds: found }) => {
+        await check();
+        jobs.note(id, { say: `Level ${level} · ${checked} thread${checked === 1 ? '' : 's'} checked` });
+        if (!found.length) return;
+        const held = heldWithText(found, { unknownIsHeld: false });
+        const deleted = deletedAmong(found);
+        if (deleted.size) skippedDeleted = true;
+        jobs.append(id, found.filter(work => !held.has(work) && !deleted.has(work)));
+      },
     });
     await check();
-    const held = heldWithText(workIds, { unknownIsHeld: false });
-    const deleted = deletedAmong(workIds);
-    const missing = workIds.filter(work => !held.has(work) && !deleted.has(work));
-    if (failed) jobs.note(id, { issue: failed + (failed === 1 ? ' link could' : ' links could') + ' not be resolved' });
-    if (missing.length) jobs.append(id, missing);
-    else jobs.note(id, { say: !workIds.length ? 'No accessible AO3 works found'
-      : deleted.size ? 'No new works. Previously deleted works were skipped.' : 'Already in your library' });
+    const issue = [];
+    if (incomplete) issue.push('Some threads could not be checked in full');
+    if (failed) issue.push(failed + (failed === 1 ? ' link could' : ' links could') + ' not be resolved');
+    const say = jobs.details(id)?.total ? '' : !workIds.length ? 'No accessible AO3 works found'
+      : skippedDeleted ? 'No new works. Previously deleted works were skipped.' : 'Already in your library';
+    jobs.note(id, { say, issue: issue.join(' · ') || null });
   } catch (error) {
     if (!jobs.isStopped(id)) jobs.note(id, { say: 'Post unavailable', issue: error.message });
   } finally {

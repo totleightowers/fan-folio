@@ -16,6 +16,9 @@ const requests = [], errors = [], external = [], ready = [], diagnostics = [], f
 let exportRequests = 0, nativeSerial = 0;
 const nativeResponses = new Map();
 const postRequests = [];
+const status = (id, links = []) => ({type:'status', id, url:'https://x.com/recs/status/' + id, author:{id:'9'},
+  raw_text:{facets:links.map(replacement => ({type:'url', replacement}))}});
+const thread = (id, replies) => ({status:200, body:JSON.stringify({code:200, status:status(id), thread:[status(id), ...replies]})});
 const setQueue = (state, source = null) => {
   db.exec('DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;');
   db.prepare('INSERT INTO meta(key,value) VALUES(?,?)').run('queue', JSON.stringify([
@@ -33,12 +36,12 @@ const server = createServer(async (req,res) => {
       if (method==='startPostRequest') {
         postRequests.push(args[0]);
         const responses = {
-          'post:123': {status:200, body:JSON.stringify({url:'https://x.com/recs/status/123',
-            html:'<p><a href="https://t.co/abc">fic</a> <a href="https://ao3.org/works/1">same</a> <a href="https://ao3.org/works/2">another</a></p>'})},
+          'thread:123': thread('123', [status('124', ['https://twitter.com/recs/status/125'])]),
+          'thread:125': thread('125', [status('126', ['https://t.co/abc', 'https://ao3.org/works/1', 'https://ao3.org/works/2'])]),
           'short:abc': {status:301, body:'https://archiveofourown.org/works/1'},
+          'thread:456': {status:404, body:''},
           'post:456': {status:404, body:''},
-          'post:789': {status:200, body:JSON.stringify({url:'https://x.com/recs/status/789',
-            html:'<p><a href="https://ao3.org/works/2">also recommended</a></p>'})},
+          'thread:789': thread('789', [status('790', ['https://ao3.org/works/2'])]),
         };
         assert.ok(responses[args[0]]);
         nativeResponses.set(++nativeSerial,responses[args[0]]);
@@ -288,7 +291,7 @@ try {
   await open('',0,true);
   await page.evaluate(()=>window.__openLink('https://x.com/recs/status/123?s=09'));
   await page.waitForFunction(()=>!window.__downloadsPending());
-  assert.deepEqual(postRequests,['post:123','short:abc']);
+  assert.deepEqual(postRequests,['thread:123','thread:125','short:abc']);
   assert.deepEqual(requests,['/works/1'],'only the missing work downloads, once');
   assert.deepEqual(saved()[0].source,{kind:'post',postId:'123'});
   assert.equal(saved()[0].added,1);
