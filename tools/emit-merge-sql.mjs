@@ -6,7 +6,8 @@
  * second copy in Java would drift from the tested one — so the build emits the
  * tested statements as an asset and the shell reads them back.
  */
-import { MERGE_STEPS, REINDEX_STEPS } from '../app/core/store/merge.js';
+import { MERGE_STEPS, REINDEX_STEPS, TRANSFER_STEPS } from '../app/core/store/merge.js';
 
 const SEPARATOR = '\n;;\n';
-process.stdout.write([...MERGE_STEPS, ...REINDEX_STEPS].join(SEPARATOR));
+const steps = process.argv.includes('--personal') ? TRANSFER_STEPS : [...MERGE_STEPS, ...REINDEX_STEPS];
+process.stdout.write(steps.join(SEPARATOR));

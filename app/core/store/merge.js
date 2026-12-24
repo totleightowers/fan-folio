@@ -37,6 +37,35 @@ const WORK_COLUMNS = [
  * snapshots and local reading events are merged separately below.
  */
 
+const MERGE_VISITS = `INSERT OR IGNORE INTO reading_visits (id, work_id, started_at)
+     SELECT v.id, v.work_id, v.started_at FROM incoming.reading_visits v
+     WHERE EXISTS (SELECT 1 FROM works w WHERE w.work_id = v.work_id)`;
+
+// A personal transfer is a newer position for a locally readable chapter.
+// Use the same eligibility rule for the paragraph anchor and the reading row.
+// Notes and collections can still transfer when the device has read further.
+const transferable = `FROM incoming.reading i
+  JOIN main.works w ON w.work_id = i.work_id
+  JOIN main.chapters c ON c.work_id = i.work_id AND c.number = i.chapter
+  LEFT JOIN main.reading m ON m.work_id = i.work_id
+  WHERE (m.work_id IS NULL OR julianday(i.updated_at) > coalesce(julianday(m.updated_at), 0))`;
+
+export const TRANSFER_STEPS = [
+  MERGE_PERSONAL + ` AND (r.key NOT LIKE 'anchor:%' OR EXISTS
+    (SELECT 1 ${transferable} AND i.work_id = r.work_id))`,
+  MERGE_VISITS,
+  `INSERT OR REPLACE INTO reading
+     (work_id, chapter, offset, chapters_read, completed_before, opened_at,
+      updated_at, marked_later, chapter_count, imported_from)
+   SELECT i.work_id, i.chapter, i.offset, i.chapters_read,
+          max(coalesce(i.completed_before, 0), coalesce(m.completed_before, 0)),
+          CASE WHEN julianday(m.opened_at) > coalesce(julianday(i.opened_at), 0)
+               THEN m.opened_at ELSE coalesce(i.opened_at, m.opened_at) END,
+          i.updated_at, coalesce(m.marked_later, i.marked_later), w.chapter_count,
+          coalesce(m.imported_from, i.imported_from)
+     ${transferable}`,
+];
+
 export const MERGE_STEPS = [
   /* Chapters about to change, kept first. The comparison ignores whitespace
      for the same reason the other paths do: a reflowed paragraph is not a
@@ -81,7 +110,9 @@ export const MERGE_STEPS = [
    ON CONFLICT(work_id) DO UPDATE SET
      ${WORK_COLUMNS.map((c) => `${c} = excluded.${c}`).join(',\n     ')}`,
 
-  MERGE_PERSONAL,
+  // A full library merge keeps existing reading rows. Keep their anchors too.
+  MERGE_PERSONAL + ` AND (r.key NOT LIKE 'anchor:%' OR NOT EXISTS
+    (SELECT 1 FROM main.reading m WHERE m.work_id = r.work_id))`,
   // A newer AO3 snapshot replaces an older one; importing it twice never adds visits.
   `UPDATE works SET (visits, last_visited, visits_synced_at) = (
        SELECT i.visits, i.last_visited, i.visits_synced_at FROM incoming.works i WHERE i.work_id = works.work_id
@@ -89,9 +120,7 @@ export const MERGE_STEPS = [
        AND (works.visits IS NULL OR COALESCE(i.visits_synced_at, '') > COALESCE(works.visits_synced_at, '')
          OR (i.visits_synced_at IS NULL AND works.visits_synced_at IS NULL AND i.visits > works.visits)))`,
   // Backups overlap. Event IDs retain independent visits without counting restores again.
-  `INSERT OR IGNORE INTO reading_visits (id, work_id, started_at)
-     SELECT v.id, v.work_id, v.started_at FROM incoming.reading_visits v
-     WHERE EXISTS (SELECT 1 FROM works w WHERE w.work_id = v.work_id)`,
+  MERGE_VISITS,
 
   // tags belong to the work, so they arrive with it
   `DELETE FROM tags WHERE work_id IN (SELECT work_id FROM incoming.works)`,

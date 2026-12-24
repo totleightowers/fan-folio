@@ -102,6 +102,20 @@ export class History {
   reset() { this.entries = []; }
 }
 
+// Older backups carry only a pixel position. Resolve it when a work is first
+// fetched, before opening the chapter can write a new position over it.
+// SQLite records seconds, while paragraph anchors have millisecond timestamps.
+export function restoreDatabasePlace(positions, work) {
+  const id = work.work_id;
+  const chapter = Number(work.at_chapter);
+  if (!Number.isInteger(chapter) || chapter < 1) return;
+  const saved = positions[id];
+  const at = Number(work.position_at) || 0;
+  const y = Math.max(0, Math.round(Number(work.offset) || 0));
+  if (saved?.chapter === chapter && (saved.y === y || saved.at == null || saved.at >= at)) return;
+  positions[id] = { chapter, y, at };
+}
+
 /**
  * Where a chapter should open.
  *

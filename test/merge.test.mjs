@@ -228,3 +228,60 @@ test('an older AO3 backup cannot replace newer history, and new imported works k
   assert.equal(d.prepare("SELECT visits FROM works WHERE work_id='old'").get().visits,9);
   assert.equal(d.prepare("SELECT visits FROM works WHERE work_id='new'").get().visits,7);
 });
+
+test('the Android personal transfer keeps newer places and only moves to chapters on this device', async () => {
+  const { execFileSync } = await import('node:child_process');
+  const asset = execFileSync(process.execPath, ['tools/emit-merge-sql.mjs', '--personal'], { encoding: 'utf8' });
+  assert.match(nativeSource(), /readAsset\("web\/personal.sql"\)/);
+  const library = db(':memory:');
+  const filename = join(dir, 'preview.db');
+  const preview = db(filename);
+  for (const id of ['1', '2', '3', '4']) {
+    addWork(preview, id, 'Preview', { chapters: 2 });
+    addChapter(preview, id, 2, 'Preview chapter');
+    preview.prepare(`INSERT INTO reading(work_id,chapter,offset,chapters_read,updated_at,opened_at)
+      VALUES (?,2,2450,1,'2026-11-03','2026-11-03')`).run(id);
+    preview.prepare("INSERT INTO folio_records VALUES (?,?,'preview',10)").run('anchor:' + id, id);
+    preview.prepare("INSERT INTO reading_visits VALUES (?,?,'2026-11-03')").run('visit:' + id, id);
+    if (id === '4') continue; // a work only held in Preview
+    addWork(library, id, 'Local', { chapters: 2 });
+    addChapter(library, id, 1, 'Local chapter');
+    if (id !== '3') addChapter(library, id, 2, 'Local text');
+    library.prepare(`INSERT INTO reading(work_id,chapter,offset,chapters_read,updated_at,opened_at,marked_later,completed_before)
+      VALUES (?,1,930,0,?,'2026-11-07',1,1)`).run(id, id === '2' ? '2026-11-05' : '2026-11-01');
+    library.prepare("INSERT INTO folio_records VALUES (?,?,'local',1)").run('anchor:' + id, id);
+  }
+  preview.exec("INSERT INTO folio_records VALUES ('note:test','2','a note',10)");
+  preview.close();
+  library.prepare('ATTACH ? AS incoming').run(filename);
+  for (let i = 0; i < 2; i++) {
+    library.exec('BEGIN');
+    for (const sql of asset.split('\n;;\n')) library.exec(sql);
+    library.exec('COMMIT');
+  }
+  assert.deepEqual(library.prepare(`SELECT r.work_id, chapter, offset, body, opened_at, marked_later, completed_before
+    FROM reading r JOIN folio_records f ON f.key='anchor:'||r.work_id ORDER BY r.work_id`).all().map(Object.values), [
+    ['1', 2, 2450, 'preview', '2026-11-07', 1, 1],
+    ['2', 1, 930, 'local', '2026-11-07', 1, 1],
+    ['3', 1, 930, 'local', '2026-11-07', 1, 1],
+  ]);
+  assert.equal(library.prepare("SELECT body FROM folio_records WHERE key='note:test'").get().body, 'a note');
+  assert.equal(library.prepare('SELECT count(*) AS n FROM reading_visits').get().n, 3);
+  assert.equal(library.prepare("SELECT html FROM chapters WHERE work_id='1' AND number=2").get().html, 'Local text');
+  assert.equal(library.prepare('SELECT count(*) AS n FROM works').get().n, 3);
+  library.close();
+});
+
+test('full library merge keeps the device anchor with the device position', () => {
+  const d = merge((device, incoming) => {
+    for (const copy of [device, incoming]) {
+      addWork(copy, '1', 'Existing');
+      addChapter(copy, '1', 1, 'Chapter');
+      copy.exec("INSERT INTO reading(work_id,chapter,offset) VALUES ('1',1,240)");
+    }
+    device.exec("INSERT INTO folio_records VALUES ('anchor:1','1','local',1)");
+    incoming.exec("INSERT INTO folio_records VALUES ('anchor:1','1','other',10)");
+  });
+  assert.equal(d.prepare("SELECT body FROM folio_records WHERE key='anchor:1'").get().body, 'local');
+  d.close();
+});

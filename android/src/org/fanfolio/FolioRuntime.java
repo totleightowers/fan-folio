@@ -3121,16 +3121,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
             return;
         }
 
-        String[] steps = readAsset("web/merge.sql").split("\n;;\n");
-        if (personal) {
-            // A preview may be based on an older snapshot. Never replace stable text, queue or account.
-            steps = new String[]{readAsset("web/personal.sql"),
-                "INSERT OR IGNORE INTO reading_visits (id,work_id,started_at) SELECT v.id,v.work_id,v.started_at FROM incoming.reading_visits v JOIN works w ON w.work_id=v.work_id",
-                "INSERT OR REPLACE INTO reading(work_id,chapter,offset,chapters_read,completed_before,opened_at,updated_at,marked_later,chapter_count,imported_from) " +
-                "SELECT i.work_id,i.chapter,i.offset,i.chapters_read,max(coalesce(i.completed_before,0),coalesce(r.completed_before,0)),coalesce(i.opened_at,r.opened_at),i.updated_at,coalesce(r.marked_later,i.marked_later),w.chapter_count,coalesce(r.imported_from,i.imported_from) " +
-                "FROM incoming.reading i JOIN works w ON i.work_id=w.work_id LEFT JOIN reading r ON i.work_id=r.work_id " +
-                "WHERE r.work_id IS NULL OR datetime(i.updated_at)>coalesce(datetime(r.updated_at),'')"};
-        }
+        String sqlAsset = personal ? readAsset("web/personal.sql") : readAsset("web/merge.sql");
+        String[] steps = sqlAsset.split("\n;;\n");
         stage(personal ? "Transferring reading data" : "Merging libraries",
             "Your existing library will stay intact if the merge cannot finish.");
         db.execSQL("ATTACH DATABASE '" + staged.getPath().replace("'", "''") + "' AS incoming");

@@ -240,12 +240,15 @@ export function createReadRoutes(sql) {
         (tags[t.kind] ??= []).push(t.name);
       }
       const progress = one(
-        'SELECT chapter, offset, chapters_read, opened_at, completed_before FROM reading WHERE work_id = ?', [workId]);
+        `SELECT chapter, offset, chapters_read, opened_at, completed_before,
+                strftime('%s', updated_at) * 1000 AS position_at
+           FROM reading WHERE work_id = ?`, [workId]);
       return {
         ...work,
         at_chapter: progress?.chapter ?? null,
         chapters_read: progress?.chapters_read ?? 0,
         offset: progress?.offset ?? 0,
+        position_at: progress?.position_at ?? 0,
         opened_at: progress?.opened_at ?? null,
         completed_before: progress?.completed_before ?? 0,
         tags,

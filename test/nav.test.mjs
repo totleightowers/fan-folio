@@ -201,3 +201,20 @@ test('a place that is not a place is ignored rather than followed', () => {
   }
   assert.deepEqual(openingAnchor({ 7: { chapter: 1, y: 10, block: { index: 2, within: 7 } } }, '7', 1), { index: 2, within: 1 });
 });
+
+test('a restored database position fills an empty cache and respects precise paragraph saves', async () => {
+  const { restoreDatabasePlace } = await import('../app/core/nav.js');
+  const positions = {};
+  const work = { work_id: '7', at_chapter: 3, offset: 1600, position_at: 9000 };
+  restoreDatabasePlace(positions, work);
+  assert.equal(openingOffset(positions, '7', 3), 1600);
+  const precise = { chapter: 3, y: 1650, at: 9600, block: { index: 20, within: 0.5 } };
+  positions['7'] = precise;
+  restoreDatabasePlace(positions, work);
+  assert.equal(positions['7'], precise);
+  restoreDatabasePlace(positions, { ...work, position_at: 12000 });
+  assert.deepEqual(positions['7'], { chapter: 3, y: 1600, at: 12000 });
+  restoreDatabasePlace(positions, { ...work, at_chapter: 5, offset: 900, position_at: 13000 });
+  assert.equal(openingOffset(positions, '7', 5), 900);
+  assert.equal(openingOffset(positions, '7', 3), 0);
+});

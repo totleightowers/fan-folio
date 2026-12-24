@@ -13,6 +13,12 @@ Update Preview in place. If the library already opens, you do not need to import
 
 The import screen shows elapsed time and bytes copied. A percentage appears when the file provider reports a size. Checking, preparing and opening the database are separate stages after copying reaches 100%. These stages can take several minutes. A failed import leaves a message on screen. After an interrupted first copy, reopen Preview and select the same original backup to start again.
 
+### Resuming after an import
+
+Preview uses the saved scroll offset from a v3 backup when opening a chapter. A different font or screen width can move the text around that point. After reading in v6, Preview also remembers the paragraph so it can follow layout changes.
+
+A full library merge keeps reading positions already on this device. **Transfer preview reading data** accepts a newer position only if the chapter exists here. Notes and visits for existing works can still transfer independently. Transferring the same backup again keeps each visit once.
+
 ## Read several works
 
 Tap a saved title to read or reuse its tab. Tap **Details** to see the summary first. To keep browsing, open the work’s **⋯** menu and choose **Open in background**. Tap the numbered button for open works, pinning, reordering, closing and reopening. On tablets, use the tab strip or the reading sidebar. The default startup setting reopens the last active reader if you left the app while reading.

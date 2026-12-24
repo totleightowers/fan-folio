@@ -7,6 +7,7 @@ const app = await startApp({
     for (const [id, title] of ['Harbour', 'Winter', 'Island'].entries()) {
       addWork(db, { id: id + 1, title, chapters: 3, text: 'On a winter morning.' });
     }
+    db.exec("INSERT INTO reading(work_id, chapter, offset, chapters_read) VALUES ('1', 1, 1080, 0)");
   },
 });
 const { page, base, errors } = app;
@@ -37,6 +38,7 @@ try {
   assert.equal((await state(2)).opened_at, null);
   await click('#works .work-title-link:has-text("Harbour")');
   await read('Harbour');
+  await page.waitForFunction(() => Math.abs(window.scrollY - 1080) < 2);
   await page.evaluate(() => window.scrollTo(0, 1600));
   await tabs();
   await action('pin:2');

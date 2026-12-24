@@ -47,7 +47,8 @@ printf '%s' "$VERSION" > assets/web/version.txt
 # import JavaScript and a hand-copied second version would drift from the one
 # under test, so the tested statements travel with the app instead.
 node ../tools/emit-merge-sql.mjs > assets/web/merge.sql
-node --input-type=module -e "import { FOLIO_SCHEMA, MERGE_PERSONAL } from '../app/core/store/folio.js'; import {writeFileSync} from 'node:fs'; writeFileSync('assets/web/folio.sql', FOLIO_SCHEMA); writeFileSync('assets/web/personal.sql', MERGE_PERSONAL);"
+node ../tools/emit-merge-sql.mjs --personal > assets/web/personal.sql
+node --input-type=module -e "import { FOLIO_SCHEMA } from '../app/core/store/folio.js'; import {writeFileSync} from 'node:fs'; writeFileSync('assets/web/folio.sql', FOLIO_SCHEMA);"
 
 # And the shape of a new one, so a first run does not need a file from
 # somewhere else before the app can be used at all.

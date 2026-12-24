@@ -27,7 +27,7 @@ import { knownWips, needsUpdate, walkSubscriptions } from './core/sync/updates.j
 import { jobSource } from './core/sync/job-source.js';
 import { postIdFrom, postWorks } from './core/post-links.js';
 import { requestPost, workIdForChapter } from './api.js';
-import { History, openingOffset, openingAnchor } from './core/nav.js';
+import { History, openingOffset, openingAnchor, restoreDatabasePlace } from './core/nav.js';
 import { parseEpub } from './core/epub.js';
 import { reachedTheEnd, chromeHidden, readingStatus } from './core/reading.js';
 import { isHidden, worksByPattern } from './core/store/blocked.js';
@@ -658,7 +658,8 @@ async function startAgain(w) {
   try {
     clearTimeout(posTimer);
     await restartReading(w.work_id);
-    positions[w.work_id] = { chapter: 1, y: 0 };
+    positions[w.work_id] = { chapter: 1, y: 0, at: Date.now() };
+    put('anchor:' + w.work_id, positions[w.work_id], w.work_id);
     save(POS_KEY, positions);
     currentWork = null;
     finishedThisVisit = null;
@@ -6016,11 +6017,7 @@ async function openWork(workId, options = {}) {
   $('#reader-context').textContent = w.title || 'Reading';
   $('#reader-context').title = w.title || 'Reading';
   paintSearchPlaceholder();
-  // the database is authoritative; the local cache only remembers the exact
-  // scroll offset, which is not worth a column of its own
-  if (w.at_chapter && (!positions[workId] || positions[workId].chapter !== w.at_chapter)) {
-    positions[workId] = { ...(positions[workId] ?? {}), chapter: w.at_chapter, y: 0, block: null };
-  }
+  restoreDatabasePlace(positions, w);
   box.textContent = '';
 
   /* The head: what it is, who wrote it, and the line somebody decides on. */
@@ -6357,6 +6354,7 @@ async function openChapter(workId, number, { transient = false, visitId = null,
   }
   if (token !== pending) return;
 
+  if (w !== currentWork && !transient) restoreDatabasePlace(positions, w);
   currentWork = w;
   $('#reader-context').textContent = w.title || 'Reading';
   $('#reader-context').title = w.title || 'Reading';

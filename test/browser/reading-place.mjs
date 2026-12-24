@@ -4,7 +4,7 @@ import { startApp, addWork } from './harness.mjs';
 const app = await startApp({ port: 18774, seed(db) {
   addWork(db, { id: 1, title: 'The long way home', chapters: 2 });
   // Already begun, so the page offers Start again as well as Mark finished.
-  db.prepare(`INSERT INTO reading (work_id,chapter,offset,chapters_read,chapter_count,updated_at,opened_at) VALUES ('1',1,0,0,2,'2026-11-01','2026-11-01')`).run();
+  db.prepare(`INSERT INTO reading (work_id,chapter,offset,chapters_read,chapter_count,updated_at,opened_at) VALUES ('1',1,1840,0,2,'2026-11-01','2026-11-01')`).run();
   // Paragraphs that can be told apart, and long enough to wrap differently at another size.
   const html = Array.from({ length: 120 }, (_, i) =>
     `<p>Paragraph ${i + 1}. The harbour was quiet that morning and the gulls had not yet come in from the sea, so nothing moved.</p>`).join('');
@@ -45,6 +45,8 @@ try {
   // Read some way into the chapter.
   await page.locator('#preview-story .actions .primary').click();
   await page.waitForSelector('#workskin .userstuff');
+  // A v3 backup has only reading.offset, with no local storage or v6 anchor.
+  await page.waitForFunction(() => Math.abs(window.scrollY - 1840) < 2, null, { timeout: 5000 });
   await page.evaluate(() => {
     const p = document.querySelectorAll('#workskin .userstuff > *')[57];
     window.scrollTo(0, window.scrollY + p.getBoundingClientRect().top + 10);
