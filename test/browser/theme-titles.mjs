@@ -32,7 +32,7 @@ try {
     assert.ok(fg - bg > 0.45, `${selector} text stands out from its ground (${fg.toFixed(2)} on ${bg.toFixed(2)})`);
   };
 
-  await readable('#shelves .card .card-title');
+  await readable('#shelves .ff-book strong');
   await readable('#tabs [data-tab=library]');
   await page.click('#tabs [data-tab=library]');
   await page.waitForSelector('#works .work-card');
@@ -54,7 +54,7 @@ try {
     return box.left >= 0 && box.right <= innerWidth + 1 && el.scrollWidth <= el.clientWidth + 1
       && document.documentElement.scrollWidth <= innerWidth + 1;
   }, selector, { timeout: 5000 }).then(() => true, () => false);
-  await page.locator('#works .work-title-link').filter({ hasText: 'Pneumono' }).click();
+  await page.locator('#works .work-card').filter({ hasText: 'Pneumono' }).locator('.ff-details').click();
   await page.locator('#preview-story .work-title').waitFor();
   await readable('#preview-story .work-title');
   assert.ok(await fits('#preview-story .work-title'), 'the work page title wraps inside the screen');

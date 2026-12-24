@@ -6,6 +6,7 @@
  * One schema, so what the ingest writes is exactly what the reader queries.
  */
 
+import { FOLIO_SCHEMA } from './folio.js';
 import { VISIT_SCHEMA } from './visits.js';
 import { REPAIR_AVAILABILITY } from './availability.js';
 
@@ -213,6 +214,7 @@ CREATE TABLE IF NOT EXISTS blocked (
 
 ${VISIT_SCHEMA}
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
+${FOLIO_SCHEMA}
 `;
 
 /** Rebuilt in one pass after a bulk load — far cheaper than per-row triggers. */
@@ -248,6 +250,7 @@ function declaredColumns(table) {
 
 export function ensureColumns(db) {
   db.exec(VISIT_SCHEMA);
+  db.exec('CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);' + FOLIO_SCHEMA);
   const added = [];
   for (const table of ['works', 'reading']) {
     const have = new Set(db.prepare(`PRAGMA table_info(${table})`).all().map((r) => r.name));

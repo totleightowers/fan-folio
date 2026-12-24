@@ -15,8 +15,17 @@ OUT="${OUT:-fanfolio.apk}"
 [ -f "$SDK_JAR" ] || { echo "missing $SDK_JAR (API 34 android.jar)" >&2; exit 1; }
 
 echo "1/7  bundle the web app"
-VERSION="$(git describe --tags --abbrev=0 2>/dev/null || echo v0.0.0)"
-VERSION="${VERSION#v}"
+VERSION="$(git describe --tags --exact-match HEAD 2>/dev/null || echo v0.0.0)"
+VERSION="${FOLIO_VERSION:-${VERSION#v}}"
+# Branch builds must never overwrite the stable app.
+case "$VERSION" in
+  6.*) ;;
+  *) VERSION=6.0.0-alpha.1 ;;
+esac
+PREVIEW=false
+case "$VERSION" in
+  6.*-*) PREVIEW=true ;;
+esac
 VERSION_CODE="$(git rev-list --count HEAD 2>/dev/null || echo 1)"
 echo "stamping version $VERSION ($VERSION_CODE)"
 
@@ -38,6 +47,7 @@ printf '%s' "$VERSION" > assets/web/version.txt
 # import JavaScript and a hand-copied second version would drift from the one
 # under test, so the tested statements travel with the app instead.
 node ../tools/emit-merge-sql.mjs > assets/web/merge.sql
+node --input-type=module -e "import { FOLIO_SCHEMA, MERGE_PERSONAL } from '../app/core/store/folio.js'; import {writeFileSync} from 'node:fs'; writeFileSync('assets/web/folio.sql', FOLIO_SCHEMA); writeFileSync('assets/web/personal.sql', MERGE_PERSONAL);"
 
 # And the shape of a new one, so a first run does not need a file from
 # somewhere else before the app can be used at all.
@@ -46,7 +56,15 @@ node ../tools/emit-reading-sql.mjs > assets/web/restart-reading.sql
 node ../tools/emit-availability-sql.mjs > assets/web/availability.sql
 
 echo "2/7  compile resources"
-aapt2 compile --dir res -o build/compiled/res.zip
+RES=res
+if $PREVIEW; then
+  cp -R res build/res
+  RES=build/res
+  sed -i 's/>Fan Folio</>Fan Folio Preview</' "$RES/values/strings.xml"
+  sed -i 's/#202729/#21574c/' "$RES/values/ic_launcher_background.xml"
+  sed -i 's/#e79a80/#abebcd/g' "$RES/drawable/ic_launcher_foreground.xml"
+fi
+aapt2 compile --dir "$RES" -o build/compiled/res.zip
 
 echo "3/7  link resources, manifest and assets"
 # The release is named by its tag, so that is what the package is stamped with.
@@ -60,6 +78,9 @@ echo "3/7  link resources, manifest and assets"
 mkdir -p build
 sed "s|package=\"org.fanfolio\">|package=\"org.fanfolio\" android:versionCode=\"$VERSION_CODE\" android:versionName=\"$VERSION\">|" \
   AndroidManifest.xml > build/AndroidManifest.xml
+if $PREVIEW; then
+  sed -i -e 's/android:name="\./android:name="org.fanfolio./g' -e 's/package="org.fanfolio"/package="org.fanfolio.v6preview"/' build/AndroidManifest.xml
+fi
 grep -q "android:versionName=\"$VERSION\"" build/AndroidManifest.xml \
   || { echo "could not stamp the version into the manifest" >&2; exit 1; }
 

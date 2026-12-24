@@ -8,6 +8,7 @@
     "images",
     "chapter_versions",
     "skin_versions",
+    "folio_records",
     "reading_visits",
     "reading",
     "works"
@@ -19,6 +20,7 @@
     "DELETE FROM images WHERE work_id = ?",
     "DELETE FROM chapter_versions WHERE work_id = ?",
     "DELETE FROM skin_versions WHERE work_id = ?",
+    "DELETE FROM folio_records WHERE work_id = ?",
     "DELETE FROM reading_visits WHERE work_id = ?",
     "DELETE FROM reading WHERE work_id = ?",
     "DELETE FROM works WHERE work_id = ?"

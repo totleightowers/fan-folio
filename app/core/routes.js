@@ -321,6 +321,15 @@ export function createReadRoutes(sql) {
     if (p === '/api/works') return LOCAL['/api/works'](q);
     if (p === '/api/facets') return LOCAL.facets(q);
     if (p === '/api/facet-search') return LOCAL.facetSearch(q);
+    if (p === '/api/folio') {
+      const rows = sql(`SELECT f.key, f.body FROM folio_records f LEFT JOIN works w ON w.work_id=f.work_id
+        WHERE f.body IS NOT NULL AND (f.work_id IS NULL OR (w.work_id IS NOT NULL AND w.hidden=0))
+        AND f.key NOT LIKE 'cover:%' ORDER BY f.key LIMIT 250 OFFSET ${lim(q.offset,0,10000000)}`);
+      return { rows };
+    }
+    if (p === '/api/cover') return one('SELECT body FROM folio_records WHERE key=?', ['cover:' + q.id]) ?? {};
+    if (p === '/api/chapters') return { rows: sql(`SELECT c.number,c.title,c.work_id,w.title AS work
+      FROM chapters c JOIN works w ON w.work_id=c.work_id WHERE ${shown('instr(lower(c.title),lower(?))>0')} LIMIT 20`, [q.q]) };
     if (p === '/api/home') return LOCAL.home();
     if (p === '/api/surprise') return LOCAL.surprise();
 

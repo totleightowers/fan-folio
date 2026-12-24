@@ -1,3 +1,7 @@
+import { createFolio, customCover } from './ui/folio.js';
+import { appearance } from './ui/folio-themes.js';
+import { themes } from './ui/illustrations.js';
+import { put, persist, records } from './ui/personal.js';
 /**
  * The reader.
  *
@@ -65,14 +69,14 @@ const READING_DEFAULTS = {
   margin: 20, vmargin: 24, align: 'start',
   haptics: true, imgurProxy: true,
 };
-const prefs = load(PREFS_KEY, READING_DEFAULTS);
+const prefs = load(PREFS_KEY, isNative && !STORED_PREFS ? { ...READING_DEFAULTS, theme: 'Charcoal' } : READING_DEFAULTS);
 /* The full filter set, kept together so it can be sent, saved and shown as one. */
 const view = load(VIEW_KEY, {
   sort: 'title', state: 'all', availability: '', collection: '',
   include: [], exclude: [], rating: [], author: [], bookmarkedBy: '',
   complete: '', language: '', wordsMin: '', wordsMax: '',
   chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '',
-  otp: '', jobScope: null, showUnrevealed: '',
+  otp: '', jobScope: null, members: null, collectionName: '', showUnrevealed: '',
 });
 // Carry older saved views into the independent filter dimensions.
 if (['held', 'known'].includes(view.state)) { view.availability = view.state; view.state = 'all'; }
@@ -93,6 +97,7 @@ let positions = load(POS_KEY, {});
  * "dark" arrives four different ways.
  */
 function themeIsDark() {
+  if (themes[prefs.theme]?.[0]) return isDark(themes[prefs.theme][0]);
   if (prefs.theme === 'dark' || prefs.theme === 'black') return true;
   if (prefs.theme === 'light' || prefs.theme === 'sepia') return false;
   if (prefs.theme === 'custom') return isDark(prefs.bg);
@@ -125,6 +130,8 @@ function applyPrefs() {
   r.style.setProperty('--read-margin', `${prefs.margin}px`);
   r.style.setProperty('--read-vmargin', `${prefs.vmargin}px`);
   r.style.setProperty('--read-align', prefs.align);
+  appearance(prefs);
+  if (!readingPage.hidden) folio.reader.reflow();
   save(PREFS_KEY, prefs);
   paintReadingControls();
   if (anchor) {
@@ -146,7 +153,7 @@ window.matchMedia?.('(prefers-color-scheme: dark)').addEventListener('change', (
 function paintReadingControls() {
   const labels = { system: 'System theme', light: 'Light', sepia: 'Sepia', dark: 'Dark', black: 'Black', custom: 'Custom colours' };
   const summary = $('#reading-summary');
-  if (summary) summary.textContent = `${labels[prefs.theme] ?? 'System theme'} · ${prefs.face} · ${prefs.size}px`;
+  if (summary) summary.textContent = `${labels[prefs.theme] ?? prefs.theme} · ${prefs.face} · ${prefs.size}px`;
   for (const key of ['theme', 'face', 'weight', 'size', 'lh', 'margin', 'vmargin', 'align', 'bg', 'fg']) {
     const input = $(`#${key}`);
     if (input && input.value !== String(prefs[key])) input.value = prefs[key];
@@ -169,13 +176,13 @@ function paintReadingControls() {
 /* Every section that is a view, because show() hides the ones it knows and
    unhides the one it was asked for — so a view missing from here is a view
    that can never be shown, and asking for it blanks the screen instead. */
-const VIEWS = ['setup', 'home', 'library', 'author', 'activity',
+const VIEWS = ['explore', 'highlights', 'collections', 'statistics', 'setup', 'home', 'library', 'author', 'activity',
   'results', 'detail', 'reader', 'settings', 'download-job',
   'settings-appearance', 'settings-reading', 'settings-account', 'settings-library', 'settings-recovery'];
 const stack = new History();
 
 /* Reading, finding and ongoing work each have a stable home. */
-const TABBED = new Set(['home', 'library', 'activity']);
+const TABBED = new Set(['explore', 'highlights', 'collections', 'statistics', 'home', 'library', 'activity']);
 
 /**
  * Where the app still looks like the app.
@@ -264,6 +271,10 @@ let readerSearchOpen = false;
 let contextSearchOpen = false;
 
 function show(name, motion = 'none') {
+  if (showing() === 'reader' && name !== 'reader') {
+    capturePlace();
+    ++pending;
+  }
   navigationGeneration++;
   let ready;
   if (name !== 'reader') { keepAwake(false); readerSearchOpen = false; }
@@ -279,6 +290,7 @@ function show(name, motion = 'none') {
   const entering = $(`#${name}`);
   const changing = entering.hidden;
   for (const v of VIEWS) $(`#${v}`).hidden = v !== name;
+  folio.route(name);
 
   if (changing && !suppressMotion && MOTION[motion]) {
     entering.classList.remove(...Object.values(MOTION));
@@ -360,7 +372,8 @@ function paintChrome(name) {
      against the Back button with the rest of the width left empty. */
   $('#bar').classList.toggle('searching', !$('#q').hidden);
   $('#bar-title').hidden = reader || (!wideScreen() && !$('#q').hidden);
-  $('#bar-title').textContent = ({ home: 'Home', library: 'Library', activity: 'Downloads',
+  $('#bar-title').textContent = ({ home: wideScreen() ? 'Home' : 'Fan Folio', library: 'Library', activity: 'Downloads',
+    explore: 'Explore', highlights: 'Highlights', collections: 'Collections', statistics: 'Statistics',
     'download-job': 'Downloads', detail: 'Story', author: 'Author', settings: 'Settings' })[name]
     || (name.startsWith('settings-') ? 'Settings' : 'Search');
   $('#bar-gap').hidden = !$('#q').hidden || reader;
@@ -387,6 +400,9 @@ $('#context-search').onclick = () => {
 };
 
 $('#reader-search').onclick = () => {
+  // The search field can change the header height and move the viewport.
+  // Record the reading position before focus and ignore those layout scrolls.
+  if (!readerSearchOpen) capturePlace();
   readerSearchOpen = !readerSearchOpen;
   paintChrome('reader');
   if (readerSearchOpen) { paintSearchPlaceholder(); $('#q').focus(); }
@@ -403,6 +419,7 @@ $('#reader-search').onclick = () => {
  */
 function here() {
   const route = showing();
+  if (route === 'reader' && folio.reader.privateMode) return { route: 'home', params: {}, y: 0 };
   const params = {};
   if (route === 'detail' && currentWork) {
     params.workId = String(currentWork.work_id);
@@ -614,6 +631,7 @@ const backLeavesTab = () => TABBED.has(showing()) && showing() !== 'home';
 
 window.__onBack = () => {
   for (const d of $$('dialog[open]')) { closeSheet(d); return true; }
+  if (folio.reader.back()) return true;
   if (goBack()) return true;
   if (backLeavesTab()) { show('home', 'back'); return true; }
   return false;              // on Home with nothing behind it: leave
@@ -842,11 +860,13 @@ function workRow(w, { showHistory = false } = {}) {
   for (const b of node.querySelectorAll('.rowactions button')) {
     b.onclick = (e) => { e.stopPropagation(); act[b.dataset.act](); };
   }
-  node.onclick = () => {
+  folio.decorateRow(node, w);
+  node.onclick = (event) => {
+    if (event.target.closest('[data-ff]')) return;
     // Keep long-press/drag selection available for copying a description.
     const selection = window.getSelection();
     if (selection && !selection.isCollapsed && node.contains(selection.anchorNode)) return;
-    openWork(w.work_id);
+    folio.tap(w);
   };
   return node;
 }
@@ -909,7 +929,8 @@ new IntersectionObserver((entries) => {
    Library showing one work per screen looked like the only Library there was.
    It is one tap on the toolbar now, and the same setting in both places. */
 function setLibraryDensity(density) {
-  libraryDisplay.density = density === 'compact' ? 'compact' : 'expanded';
+  libraryDisplay.density = ['compact', 'grid'].includes(density) ? density : 'expanded';
+  document.documentElement.dataset.density = libraryDisplay.density;
   save('archive.library-display', libraryDisplay);
   $('#library-density').value = libraryDisplay.density;
   $('#density-toggle').setAttribute('aria-pressed', String(libraryDisplay.density === 'compact'));
@@ -946,6 +967,7 @@ function filterParams(extra = {}, from = view) {
                      'bookmarkedBy']) {
     if (from[key]) p.set(key, from[key]);
   }
+  if (Array.isArray(from.members)) p.set('jobIds', from.members.join('\t'));
   if (from.jobScope) {
     const job = jobForScope(from.jobScope);
     // Older scopes stored every attempted ID. Only retain verified successes.
@@ -963,7 +985,7 @@ const activeCount = () =>
   + (view.wordsMin || view.wordsMax ? 1 : 0)
   + (view.chaptersMin || view.chaptersMax ? 1 : 0)
   + (view.updatedAfter || view.updatedBefore ? 1 : 0)
-  + (view.jobScope ? 1 : 0) + (view.showUnrevealed ? 1 : 0)
+  + (view.collectionName ? 1 : 0) + (view.jobScope ? 1 : 0) + (view.showUnrevealed ? 1 : 0)
   + (view.crossover ? 1 : 0) + (view.otp ? 1 : 0)
   + (view.state !== 'all' && !saidByTab('state') ? 1 : 0) + (view.availability ? 1 : 0)
   + (view.collection && !saidByTab('collection') ? 1 : 0);
@@ -1499,6 +1521,7 @@ function paintActiveFilters() {
   if (view.state !== 'all' && !saidByTab('state')) {
     pill(STATE_LABELS[view.state] ?? view.state, 'state', () => { view.state = 'all'; });
   }
+  if (view.collectionName) pill(view.collectionName, 'in', () => { view.collectionName = ''; view.members = null; });
   if (view.jobScope) pill(view.jobScope.label, 'in', () => { view.jobScope = null; });
   if (view.showUnrevealed) pill('Including unavailable placeholders', 'in', () => { view.showUnrevealed = ''; });
   if (view.availability) pill(AVAILABILITY_LABELS[view.availability], 'state', () => { view.availability = ''; });
@@ -1571,7 +1594,7 @@ $('#clear-filters').onclick = async () => {
   Object.assign(view, {
     state: 'all', availability: '', collection: '', include: [], exclude: [], rating: [], author: [], bookmarkedBy: '',
     complete: '', language: '', wordsMin: '', wordsMax: '',
-    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, showUnrevealed: '',
+    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, members: null, collectionName: '', showUnrevealed: '',
   });
   currentAuthor = null;
   for (const key of Object.keys(sectionSearch)) delete sectionSearch[key];
@@ -2203,6 +2226,7 @@ $('#del-go').onclick = async () => {
   button.classList.add('is-busy');
   try {
     await deleteWork(String(w.work_id));
+    folio.forget(w.work_id);
     closeSheet($('#delete-dialog'));
     deleteTarget = null;
     currentWork = null;
@@ -2365,6 +2389,9 @@ function chapterName(title, number) {
  * would be worse than not offering it at all.
  */
 async function openVersion(workId, versionId) {
+  capturePlace();
+  folio.reader.stop();
+  chapterLoading = true;
   $('#chapter-ending').hidden = true;
   $('#archive-banner').hidden = true;
   const token = ++pending;
@@ -2396,6 +2423,8 @@ async function openVersion(workId, versionId) {
   $('#workskin').classList.toggle('plain-prose', !v.css);
   $('#workskin-css').textContent = v.css || '';
   $('#workskin').innerHTML = `<div class="userstuff">${v.html}</div>`;
+  chapterLoading = false;
+  folio.reader.entered(work, v.number, { transient: true });
   $('#endnotes').hidden = true;
 
   const banner = $('#archive-banner');
@@ -2722,7 +2751,7 @@ function openLibraryAs(patch) {
   Object.assign(view, {
     state: 'all', availability: '', collection: '', include: [], exclude: [], rating: [], author: [],
     bookmarkedBy: '', complete: '', language: '', wordsMin: '', wordsMax: '',
-    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, showUnrevealed: '',
+    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, members: null, collectionName: '', showUnrevealed: '',
   }, patch);
   save(VIEW_KEY, view);
   paintActiveFilters();
@@ -2945,6 +2974,8 @@ window.__pauseAll = () => {
 function queueSeries(plan) {
   const ids = (plan.workIds ?? []).map(String);
   const held = heldWithText(ids, { unknownIsHeld: false });
+  put('series:' + plan.seriesId, { title: plan.title || 'Series ' + plan.seriesId,
+    ids, held: [...held], names: plan.names });
   const missing = ids.filter((id) => !held.has(id));
   if (!missing.length) return false;
   jobs.add({ author: `Series ${plan.seriesId}`, part: 'works', workIds: missing });
@@ -3873,6 +3904,7 @@ $('#block-go').onclick = async () => {
   button.classList.add('is-busy');
   try {
     if (target.works.length) await deleteWorks(target.works.map((w) => w.work_id));
+    for (const w of target.works) folio.forget(w.work_id);
     await blockAuthor(target.name);
     forgetBlocked();
     closeSheet($('#block-dialog'));
@@ -4213,6 +4245,10 @@ async function bringInEpubs(count) {
 
         const payload = payloadFromEpub(book, name);
         const out = saveEpub(payload);
+        if (book.cover && !records.has('custom:' + payload.workId)) {
+          try { await customCover(payload.workId, new Blob([book.cover.bytes], { type: book.cover.type })); }
+          catch { /* Keep the illustrated fallback for invalid embedded images. */ }
+        }
         jobs.record(job, { workId: payload.workId, title: book.title || name,
           state: out.kept === 'version' ? 'version' : 'downloaded' });
         if (out.kept === 'version') versioned++; else added++;
@@ -5358,6 +5394,7 @@ async function buildHome() {
   if (!stats.isConnected) $('#home').insertBefore(stats, $('#starthere'));
 
   buildBrowse(data.browse ?? {});
+  folio.home(data);
 }
 
 /**
@@ -5473,7 +5510,7 @@ function filterBy(kind, value) {
        once, which is the handful of works they wrote and also bookmarked. */
     bookmarkedBy: '',
     complete: '', language: '', wordsMin: '', wordsMax: '',
-    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, showUnrevealed: '',
+    chaptersMin: '', chaptersMax: '', updatedAfter: '', updatedBefore: '', crossover: '', otp: '', jobScope: null, members: null, collectionName: '', showUnrevealed: '',
   });
   apply(value);
   save(VIEW_KEY, view);
@@ -5567,6 +5604,7 @@ async function runSearch(q) {
     : scope === 'meta' ? 'In your library · current library filters apply'
     : scope === 'text' ? 'In all downloaded text' : 'Across your saved works, tags and downloaded text';
   box.append(context);
+  if (scope === 'everything') folio.searchExtras(q, box);
   if (data.error) {
     box.innerHTML = '<p class="empty">Keep typing — that isn\'t a complete search yet.</p>';
     return;
@@ -6086,6 +6124,7 @@ async function openWork(workId, options = {}) {
     actions.append(finish);
   }
   head.append(actions);
+  folio.decorateDetails(head, w);
 
   const participation = document.createElement('section'); participation.className = 'work-participation';
   const participationHeading = document.createElement('h2'); participationHeading.className = 'group';
@@ -6279,7 +6318,14 @@ let readingIsTransient = false;
 let transientFrom = 0;
 let transientForever = false;
 
-async function openChapter(workId, number, { transient = false, visitId = null } = {}) {
+let chapterLoading = false;
+async function openChapter(workId, number, { transient = false, visitId = null,
+    privateMode = folio.reader.privateMode && String(current.workId) === String(workId),
+    restore = null, history = false, find = false } = {}) {
+  capturePlace();
+  if (privateMode) transient = true;
+  folio.reader.before(workId, { transient, privateMode, history });
+  chapterLoading = true;
   const token = ++pending;
   $('#chapter-ending').hidden = true;
 
@@ -6287,7 +6333,7 @@ async function openChapter(workId, number, { transient = false, visitId = null }
      page is not: the swipe is already carrying the old page off, and a
      skeleton flashing behind it would be noise rather than feedback. */
   const arriving = showing() !== 'reader';
-  const sessionId = visitId || (!arriving && String(current.workId) === String(workId) && !viewingArchive && current.visitId) || crypto.randomUUID();
+  const sessionId = visitId || (!arriving && !folio.reader.privateMode && String(current.workId) === String(workId) && !viewingArchive && current.visitId) || crypto.randomUUID();
   if (String(currentWork?.work_id) !== String(workId)) currentWork = null;
   if (arriving) {
     go('reader', { workId: String(workId), chapter: Number(number) || 1 });
@@ -6299,7 +6345,7 @@ async function openChapter(workId, number, { transient = false, visitId = null }
 
   readingIsTransient = transient;
   transientFrom = window.scrollY;
-  transientForever = false;
+  transientForever = privateMode || find;
   viewingArchive = false;
   $('#archive-banner').hidden = true;
 
@@ -6310,7 +6356,7 @@ async function openChapter(workId, number, { transient = false, visitId = null }
   } catch (e) {
     if (token !== pending) return;
     $('#workskin').replaceChildren(
-      failure(e.message, () => openChapter(workId, number, { transient })));
+      failure(e.message, () => openChapter(workId, number, { transient, privateMode, find, restore, history, visitId })));
     return;
   }
   if (token !== pending) return;
@@ -6336,6 +6382,8 @@ async function openChapter(workId, number, { transient = false, visitId = null }
   $('#workskin').classList.toggle('plain-prose', !ch.css);
   $('#workskin-css').textContent = ch.css || '';
   $('#workskin').innerHTML = `<div class="userstuff">${ch.html}</div>`;
+  chapterLoading = false;
+  folio.reader.entered(w, number, { privateMode, transient, find, visit: sessionId });
 
   const notes = $('#endnotes');
   if (number >= w.chapter_count && w.end_notes_html) {
@@ -6389,8 +6437,8 @@ async function openChapter(workId, number, { transient = false, visitId = null }
      screen — after this line, undoing it. Scroll anchoring is turned off for
      the reader, and the position is set again on the next frame, once the new
      chapter has actually been laid out. */
-  const offset = openingOffset(positions, workId, number, { transient });
-  const place = openingAnchor(positions, workId, number, { transient });
+  const offset = restore?.y ?? openingOffset(positions, workId, number, { transient });
+  const place = restore?.block ?? openingAnchor(positions, workId, number, { transient });
   readerOpenedAt = offset;
   showChrome();
   window.scrollTo(0, offset);
@@ -6401,6 +6449,7 @@ async function openChapter(workId, number, { transient = false, visitId = null }
     if (current.workId !== workId || current.chapter !== number || $('#reader').hidden) return;
     if (place) returnToAnchor(place); else window.scrollTo(0, offset);
     readerOpenedAt = Math.round(window.scrollY);
+    showChrome();
     updateProgress();
     readerAnchor = blockAtTop();
   };
@@ -6425,14 +6474,14 @@ async function openChapter(workId, number, { transient = false, visitId = null }
    * cost somebody the place they had reached — but it is still reading, and
    * it still belongs at the front of the shelf. Only the position is skipped.
    */
-  markOpened(workId);
+  if (!privateMode && !find) markOpened(workId);
   if (!transient) recordVisit(workId, sessionId).catch(e => toast(e.message));
   if (!transient) saveProgress(workId, number, offset);
   if (!transient) {
     nowReading = { workId: String(workId), title: w.title || '(untitled)', chapter: Number(number) || 1 };
   }
   $('#reader-images-status').textContent = '';
-  collectImages(workId).catch(e => {
+  if (!privateMode && !find) collectImages(workId).catch(e => {
     if (current.workId === workId && current.chapter === number) $('#reader-images-status').textContent = e.message;
   });
 }
@@ -6573,6 +6622,7 @@ $('#on-archive').onclick = () => {
 $('#chappos').onclick = () => currentWork && showChapterDrawer(current.workId, current.chapter);
 
 function updateProgress() {
+  folio.reader.update();
   const doc = document.documentElement;
   const height = doc.scrollHeight - window.innerHeight;
   const pct = height > 0 ? Math.min(100, (window.scrollY / height) * 100) : 0;
@@ -6615,6 +6665,7 @@ function noteReachedTheEnd() {
   })) return;
 
   finishedThisVisit = current.workId;
+  folio.reader.finish();
   markFinished(current.workId, true);
 }
 
@@ -6653,6 +6704,31 @@ function showChrome() {
 
 /* Remember the place, but not on every scroll event — that writes constantly. */
 let posTimer;
+function capturePlace() {
+  clearTimeout(posTimer);
+  if (readerSearchOpen || chapterLoading || readingIsTransient || !current.workId || $('#reader').hidden) return;
+  nowReading = { workId: String(current.workId), title: currentWork?.title || '(untitled)', chapter: current.chapter };
+  readerAnchor = blockAtTop();     // also in case the screen changes shape next
+  positions[current.workId] = {
+    chapter: current.chapter, y: Math.round(window.scrollY), at: Date.now(),
+    /* Above the first paragraph — still in the title and notes — there is
+       no place in the text yet, and the offset is the honest record. */
+    block: readerAnchor && readerAnchor.within >= 0 ? readerAnchor : null,
+  };
+  save(POS_KEY, positions);
+  saveProgress(current.workId, current.chapter, window.scrollY);
+  put('anchor:' + current.workId, positions[current.workId], current.workId);
+  persist();
+}
+function flushReading() {
+  capturePlace();
+  folio.reader.stop();
+}
+addEventListener('pagehide', flushReading);
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) flushReading();
+  else if (!readingIsTransient) folio.reader.measure();
+});
 addEventListener('scroll', () => {
   if ($('#reader').hidden || !current.workId) return;
   updateProgress();
@@ -6660,25 +6736,17 @@ addEventListener('scroll', () => {
   clearTimeout(posTimer);
   const atNavigation = navigationGeneration;
   posTimer = setTimeout(() => {
-    if ($('#reader').hidden || atNavigation !== navigationGeneration) return;
+    if (readerSearchOpen || $('#reader').hidden || atNavigation !== navigationGeneration) return;
     /* Far enough past where the search dropped you that this is no longer a
        glance at a passage but reading the work. */
     if (readingIsTransient && !transientForever
         && Math.abs(window.scrollY - transientFrom) > window.innerHeight) {
       readingIsTransient = false;
+      folio.reader.entered(currentWork, current.chapter, { visit: current.visitId });
       recordVisit(current.workId, current.visitId).catch(e => toast(e.message));
     }
     if (readingIsTransient) return;
-    nowReading = { workId: String(current.workId), title: currentWork?.title || '(untitled)', chapter: current.chapter };
-    readerAnchor = blockAtTop();     // also in case the screen changes shape next
-    positions[current.workId] = {
-      chapter: current.chapter, y: Math.round(window.scrollY), at: Date.now(),
-      /* Above the first paragraph — still in the title and notes — there is
-         no place in the text yet, and the offset is the honest record. */
-      block: readerAnchor && readerAnchor.within >= 0 ? readerAnchor : null,
-    };
-    save(POS_KEY, positions);
-    saveProgress(current.workId, current.chapter, window.scrollY);
+    capturePlace();
     noteReachedTheEnd();
   }, 400);
 }, { passive: true });
@@ -7335,6 +7403,8 @@ async function start() {
    * redraw it. None of that housekeeping is worth a moment of empty screen,
    * and none of it needs to have finished for home to be right.
    */
+  let redirected = false;
+  const restored = folio.restore().catch(e => console.warn('Tab restoration', e));
   const painted = refresh({ force: true });
 
   /* Each chore stands on its own: one of them failing is not a reason for the
@@ -7344,7 +7414,9 @@ async function start() {
       const command = takeDownloadCommand();
       autoDownloads.start();
       // Restore held first so a cold Pause/Stop cannot make even one request.
-      resumeJobs(Boolean(command));
+      const imported = readMeta('folio.import-hold') === '1';
+      resumeJobs(Boolean(command) || imported);
+      if (imported) { keepQueue(); saveMeta('folio.import-hold', '0'); }
       window.__queueSharedPosts();
       if (['__pauseAll', '__resumeAll', '__stopAll'].includes(command)) window[command]();
       autoDownloads.refresh();
@@ -7354,16 +7426,36 @@ async function start() {
     () => paintActiveFilters(),
     // an intent can arrive before this page exists, so the shell holds it
     () => { const opened = pendingLink();
+            if (opened) redirected = true;
             if (opened) setTimeout(() => window.__openLink(opened), 0); },
     /* Tapped a download notification while the app was closed: land there. */
     () => { const where = pendingOpen();
+            if (where) redirected = true;
             if (where) setTimeout(() => window.__open(where), 0); },
   ]) {
     try { chore(); } catch (e) { console.warn('startup', e); }
   }
 
   await adoptImportedTheme();
-  await painted;
+  await Promise.all([painted, restored]);
+  if (!redirected && showing() === 'home') await folio.resume();
 }
 
-start();
+const folio = createFolio({
+  prefs, toast, openWork, openChapter, openLibraryAs, goToTab, showing, view, applyPrefs,
+  positions, openSheet, filterParams, setLibraryDensity, openTag, archivePage,
+  back: goBack, anchor: blockAtTop,
+  async acquire(id) {
+    if (deletedAmong([id]).has(id)) throw new Error('This work was removed. Allow it in Settings first.');
+    if (!heldWithText([id], { unknownIsHeld: false }).has(id)) await paced(() => addWork(id));
+  },
+  pauseTracking() { capturePlace(); readingIsTransient = true; transientForever = true; },
+  resumeTracking() {
+    if (folio.reader.privateMode) return;
+    readingIsTransient = false;
+    transientForever = false;
+    folio.reader.measure();
+  },
+});
+
+start().catch(e => { console.error(e); toast(e.message); });

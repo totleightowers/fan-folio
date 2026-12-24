@@ -115,6 +115,6 @@ test('Android applies the same availability repair on database open and before i
   const java = nativeSource();
   const migrate = java.slice(java.indexOf('private void migrate(SQLiteDatabase db)'), java.indexOf('private void repairCompleteness('));
   assert.match(migrate, /db.execSQL\(readAsset\("web\/availability.sql"\)\)/);
-  assert.match(java, /migrate\(incoming\)/);
+  assert.match(java, /SQLiteDatabase check = SQLiteDatabase.openDatabase\(staged.getPath\(\)[\s\S]*?migrate\(check\)/);
   assert.match(readFileSync('android/build.sh', 'utf8'), /emit-availability-sql.mjs > assets\/web\/availability.sql/);
 });

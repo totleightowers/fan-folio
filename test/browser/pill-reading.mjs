@@ -100,7 +100,7 @@ try {
   assert.deepEqual(await titles(), ['Apple orchard', 'Middle distance', 'Zebra crossing']);
 
   // Start reading Zebra, then leave the reader: the pill offers the way back…
-  await page.locator('#works .work-title-link').filter({ hasText: 'Zebra crossing' }).click();
+  await page.locator('#works .work-card').filter({ hasText: 'Zebra crossing' }).locator('.ff-details').click();
   await page.locator('#preview-story .actions .primary').click();
   await page.waitForSelector('#workskin .userstuff');
   await page.locator('#back').click();
@@ -112,7 +112,7 @@ try {
   await page.locator('#now-reading').waitFor({ state: 'visible' });
 
   // On another story's page it shows, steps aside while reading down, and returns on the way up.
-  await page.locator('#works .work-title-link').filter({ hasText: 'Apple orchard' }).click();
+  await page.locator('#works .work-card').filter({ hasText: 'Apple orchard' }).locator('.ff-details').click();
   await page.locator('#preview-story .work-title').filter({ hasText: 'Apple orchard' }).waitFor();
   await page.locator('#now-reading').waitFor({ state: 'visible' });
   const tucked = () => page.locator('#now-reading').evaluate((el) => el.classList.contains('tucked'));

@@ -43,7 +43,7 @@ try {
   await page.click('#open-filters');
   await page.click('#clear-filters');
   await close();
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   await expectPreview(all);
   await page.click('#preview-filters');
   await page.selectOption('#availability', 'known');
@@ -82,7 +82,7 @@ try {
   await page.unroute('**/api/works?*');
 
   // A tablet refill must discard earlier requests, even on the same collection object.
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   let releaseOld, oldArrived;
   const oldHeld = new Promise(resolve => { releaseOld = resolve; });
   const oldRequested = new Promise(resolve => { oldArrived = resolve; });

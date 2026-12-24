@@ -177,4 +177,15 @@ CREATE INDEX IF NOT EXISTS visits_by_work ON reading_visits(work_id);
   r"""
 CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY, value TEXT);
 """,
+  r"""
+CREATE TABLE IF NOT EXISTS folio_records (
+  key TEXT PRIMARY KEY, work_id TEXT, body TEXT, changed INTEGER NOT NULL
+);
+""",
+  r"""
+CREATE INDEX IF NOT EXISTS folio_owner ON folio_records(work_id);
+""",
+  r"""
+INSERT OR IGNORE INTO meta(key,value) VALUES ('folio.schema','1');
+""",
 ];

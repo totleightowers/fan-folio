@@ -10,6 +10,7 @@
 <link rel="stylesheet" href="/ao3-work.css">
 <link rel="stylesheet" href="/fonts.css">
 <link rel="stylesheet" href="/styles.css">
+<link rel="stylesheet" href="/folio.css">
 
 <!--
   One icon set, one geometry.
@@ -109,6 +110,10 @@
   </defs>
 </svg>
 
+<div id="ff-top">
+  <button id="ff-brand"></button><div id="ff-strip"></div>
+  <button id="ff-night" data-ff="night" aria-label="Toggle light or dark"></button><button class="ff-counter" data-ff="tabs" aria-label="Open works"></button>
+</div>
 <header id="bar">
   <button id="back" class="icon" hidden aria-label="Back"><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg></button>
   <span id="bar-title">Fan Folio</span>
@@ -133,6 +138,7 @@
   <button id="add" class="icon" aria-label="Add works"><svg class="ic" aria-hidden="true"><use href="#i-add"/></svg></button>
   <button id="typo" class="icon" aria-label="Reading settings"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></button>
   <button id="open-settings" class="icon" aria-label="Settings"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></button>
+<button class="ff-counter" data-ff="tabs" aria-label="Open works"></button>
 </header>
 
 <button id="now-reading" class="now-reading" hidden><svg class="ic" aria-hidden="true"><use href="#i-bookmark"/></svg><span><small id="now-reading-place">Return to the story</small><strong id="now-reading-title"></strong></span><svg class="ic" aria-hidden="true"><use href="#i-play"/></svg></button>
@@ -156,10 +162,35 @@
     </div>
   </section>
 
+  <section id="explore" class="view" hidden>
+    <div class="ff-flex">
+      <button class="ff-chip selected" id="ff-local-tab">My library</button>
+      <button class="ff-chip" id="ff-online-tab">AO3</button>
+    </div>
+    <div id="ff-local"></div>
+    <div id="ff-remote" hidden>
+      <form id="ff-archive">
+        <label>Any field<input type="search" name="query"></label>
+        <label>Title<input name="title"></label>
+        <label>Author<input name="creators"></label>
+        <label>Fandom<input name="fandom_names"></label>
+        <label>Relationship<input name="relationship_names"></label>
+        <label>Word count<input name="word_count" placeholder="e.g. 1000-5000"></label>
+        <button class="primary" id="ff-submit">Search AO3</button>
+      </form>
+      <p>Reading or opening a result in a tab saves a local copy.</p>
+      <div id="ff-online"></div>
+    </div>
+  </section>
+  <section id="highlights" class="view" hidden></section>
+  <section id="collections" class="view" hidden></section>
+  <section id="statistics" class="view" hidden></section>
+
   <!-- Fandom browsing first, followed by reading shelves and library totals. -->
   <section id="home" class="view" aria-label="Home" hidden>
-    <div id="fandoms" class="fandom-block"></div>
+    <div id="ff-hero" hidden></div>
     <div id="shelves"></div>
+    <div id="fandoms" class="fandom-block"></div>
     <!--
         The counts sit after the first shelf, moved there once it exists.
 
@@ -274,6 +305,7 @@
   </section>
 
   <section id="settings" class="view" aria-label="Settings" hidden>
+    <div id="ff-settings-link"><div id="ff-tools"></div></div>
     <div class="settings-menu">
 <button class="settings-row" data-settings-page="appearance"><span class="settings-symbol"><svg class="ic" aria-hidden="true"><use href="#i-settings"/></svg></span><span><strong>Appearance</strong><small>Light, dark, or colours of your own</small></span><svg class="ic settings-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
       <button class="settings-row" data-settings-page="reading"><span class="settings-symbol"><svg class="ic" aria-hidden="true"><use href="#i-text"/></svg></span><span><strong>Reading</strong><small><span id="reading-summary"></span></small></span><svg class="ic settings-chevron" aria-hidden="true"><use href="#i-chevron"/></svg></button>
@@ -286,6 +318,7 @@
     <p id="version" class="setting-note version"></p>
   </section>
   <section id="settings-appearance" class="view settings-destination" hidden>
+    <div id="ff-appearance"></div>
     <button class="linkish settings-return" data-settings-home><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg> Settings</button>
     <header class="page-heading"><h1>Appearance</h1></header>
     <p class="setting-note">Choose the colours you want to come back to. They apply across the app and your reading pages.</p>
@@ -336,6 +369,7 @@
     </div>
   </section>
   <section id="settings-library" class="view settings-destination" hidden>
+    <div id="ff-transfer"></div>
     <button class="linkish settings-return" data-settings-home><svg class="ic" aria-hidden="true"><use href="#i-back"/></svg> Settings</button>
     <header class="page-heading"><h1>Keep your library safe</h1></header>
     <div class="settings-panel settings-content">          <dl id="library-facts" class="facts"></dl>
@@ -411,6 +445,8 @@
         <button id="open-filters" class="filter-btn">
           <svg class="ic" aria-hidden="true"><use href="#i-filters"/></svg><span>View &amp; filters</span><span id="filter-count" class="badge" hidden></span>
         </button>
+        <button class="filter-btn" id="ff-grid" aria-label="Cover grid" data-ff="grid:grid"></button>
+        <button class="filter-btn" id="ff-summary" aria-label="Full descriptions" data-ff="grid:expanded"></button>
         <button id="density-toggle" class="filter-btn" aria-pressed="false" aria-label="Compact list" title="Compact list">
           <svg class="ic" aria-hidden="true"><use href="#i-chapters"/></svg>
         </button>
@@ -485,6 +521,10 @@
   </section>
 
   <section id="reader" class="view ao3page" hidden>
+    <aside id="ff-sidebar" hidden></aside>
+    <aside id="ff-second" hidden></aside>
+    <div id="ff-finder" hidden></div><div id="ff-selection" hidden></div>
+    <button id="ff-exit" data-ff="focus" hidden>Exit focus</button>
     <style id="workskin-css"></style>
     <div id="archive-banner" hidden>
       <span id="ab-text"></span>
@@ -502,7 +542,9 @@
       <button id="read-next" class="primary"><span>Next chapter</span><strong id="next-title"></strong></button>
       <button id="ending-contents" class="ghost">All chapters</button>
     </div>
-    <nav id="chapnav" aria-label="Reader controls"><div class="reader-toolbar">
+    <nav id="chapnav" aria-label="Reader controls">
+    <div class="ff-meter"><span id="ff-place"></span><input type="range" id="ff-position" min="0" max="1000" aria-label="Chapter position"><small id="ff-time"></small></div>
+    <div class="reader-toolbar">
       <button id="to-work" aria-label="Back to this work"><svg class="ic" aria-hidden="true"><use href="#i-work"/></svg></button>
       <div class="reader-navigation" role="group" aria-label="Chapter navigation">
       <button id="prev" aria-label="Previous chapter"><svg class="ic" aria-hidden="true"><use href="#i-prev"/></svg></button>
@@ -522,6 +564,7 @@
           repeated until something recognisable appeared, and Settings — of
           all things — was the single control that stayed on screen.
       -->
+      <div id="ff-reader-actions"></div>
       <button id="reader-type" aria-label="Reading settings">Aa</button>
       <button id="reader-more" aria-label="More reader actions"><svg class="ic" aria-hidden="true"><use href="#i-more"/></svg></button>
       </div>
@@ -534,7 +577,10 @@
   <span class="nav-brand" aria-label="Fan Folio">ff.</span>
   <button data-tab="home" class="on"><svg class="ic ic-tab" aria-hidden="true"><use href="#i-home"/></svg>Home</button>
   <button data-tab="library"><svg class="ic ic-tab" aria-hidden="true"><use href="#i-library"/></svg>Library</button>
+  <button id="ff-explore" data-tab="explore"></button>
   <button data-tab="activity"><svg class="ic ic-tab" aria-hidden="true"><use href="#i-download"/></svg>Downloads<span id="activity-dot" hidden></span></button>
+  <button id="ff-more" data-ff="more"></button>
+  <div id="ff-rail"></div>
   <button id="nav-settings"><svg class="ic ic-tab" aria-hidden="true"><use href="#i-settings"/></svg>Settings</button>
 </nav>
 
@@ -544,6 +590,7 @@
   <button class="close" data-close="chapters-dialog">Done</button>
 </dialog>
 
+<dialog id="ff-panel" aria-labelledby="ff-panel-title"><h2 id="ff-panel-title">Fan Folio</h2></dialog>
 <dialog id="reader-menu" aria-labelledby="reader-menu-title">
   <!-- Secondary reading actions stay available here at every screen width. -->
   <h2 id="reader-menu-title" class="rolled-up">On this work</h2>
@@ -554,6 +601,8 @@
     <button id="reader-comment"><svg class="ic" aria-hidden="true"><use href="#i-comment"/></svg>Leave a comment</button>
   </div>
 
+  <div id="ff-reader-tools"></div>
+  <button class="ff-chip" id="ff-side-toggle" data-ff="toggleside">Show or hide sidebar</button>
   <div class="menu-list"><button id="reader-images">Retry missing images</button></div>
   <p id="reader-images-status" class="setting-note" role="status"></p>
   <h2>Go to</h2>
@@ -673,10 +722,11 @@
   </div>
       <div class="library-options">
         <label>Show <select id="availability"><option value="">All availability</option><option value="held">Downloaded</option><option value="known">Not downloaded</option></select></label>
-        <label>View <select id="library-density"><option value="expanded">Full descriptions</option><option value="compact">Compact</option></select></label>
+        <label>View <select id="library-density"><option value="grid">Bookshelf</option><option value="expanded">Full descriptions</option><option value="compact">Compact</option></select></label>
       </div>
   <div id="filter-body"></div>
   <div class="filter-foot">
+    <button data-ff="smart" class="ghost">Save collection</button>
     <button id="clear-filters" class="ghost">Clear</button>
     <button id="apply-filters" class="primary">Apply filters</button>
   </div>
@@ -708,6 +758,7 @@
     </div>
     <label class="reading-slider" for="size"><span>Text size <output id="size-value" for="size"></output></span><input id="size" type="range" min="12" max="34" step="1"></label>
     <label class="reading-slider" for="lh"><span>Line spacing <output id="lh-value" for="lh"></output></span><input id="lh" type="range" min="110" max="250" step="5"></label>
+    <button class="ff-chip" data-ff="appearance">Reading presets, colours &amp; layout</button>
     <details id="reading-advanced" class="settings-disclosure">
       <summary>More options</summary>
       <label>Typeface <input id="face" list="fonts" spellcheck="false" autocapitalize="words" placeholder="Choose or enter a font name"></label>

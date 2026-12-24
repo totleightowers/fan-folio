@@ -12,7 +12,8 @@ const html = readFileSync(new URL('../app/index.html', import.meta.url), 'utf8')
    whether something is in the interface, not which file it is in. */
 const js = ['../app/app.js', '../app/ui/dom.js', '../app/ui/store.js', '../app/ui/fonts.js', '../app/ui/press.js']
   .map((path) => readFileSync(new URL(path, import.meta.url), 'utf8')).join('\n');
-const css = readFileSync(new URL('../app/styles.css', import.meta.url), 'utf8');
+const css = ['styles', 'folio'].map(name => readFileSync(new URL('../app/' + name + '.css', import.meta.url), 'utf8')).join('\n');
+const folio = readFileSync(new URL('../app/ui/folio.js', import.meta.url), 'utf8');
 
 /* ---------------------------------------------------------------------------
  * A very small stylesheet-and-markup matcher.
@@ -2211,16 +2212,12 @@ test('both backends fetch what the card needs', () => {
   }
 });
 
-test('tapping a work shows the work, wherever it is tapped', () => {
-  const card = js.slice(js.indexOf('function workCard('));
-  assert.match(card.slice(0, card.indexOf('\n}\n')),
-    /card\.onclick = \(\) => openWork\(w\.work_id\);/,
-    'a shelf card shows the summary whether or not it has been read');
-
+test('shelf and library taps read saved works, with a details-first option', () => {
   const row = js.slice(js.indexOf('function workRow('));
   const body = row.slice(0, row.indexOf('\n}\n'));
-  assert.match(body, /node\.onclick = \(\) => \{[^}]*openWork\(w\.work_id\);\s*\}/,
-    'and so does the library row');
+  assert.match(body, /folio\.tap\(w\)/);
+  assert.match(folio, /!w\.has_text\s*\|\|\s*prefs\.detailsFirst\) return openWork\(w\.work_id\)/);
+  assert.match(folio, /activate\(w\.work_id\)/);
   assert.match(body, /open: \(\) => w\.has_text\s*\? readWork\(w\)\s*: openWork\(w\.work_id\)/,
     'while Read and Continue are the ways into the reader, and say so');
 });
@@ -2688,10 +2685,10 @@ test('a half asked for is the only half fetched', () => {
     'the jobs that go up are the ones asked for');
 });
 
-test('home puts fandom browsing above the reading shelves', () => {
+test('home leads with a story and shelves, followed by fandom browsing', () => {
   const home = html.slice(html.indexOf('<section id="home"'),
     html.indexOf('</section>', html.indexOf('<section id="home"')));
-  const order = ['id="fandoms"', 'id="shelves"', 'id="stats"', 'id="starthere"']
+  const order = ['id="ff-hero"', 'id="shelves"', 'id="fandoms"', 'id="stats"', 'id="starthere"']
     .map((id) => home.indexOf(id));
   assert.ok(order.every(index => index >= 0));
   assert.deepEqual([...order].sort((a, b) => a - b), order);
@@ -2721,12 +2718,9 @@ test('both backends count a shelf as well as filling it', () => {
   }
 });
 
-test('a library row does not offer twice what the row itself does', () => {
-  const fn = js.slice(js.indexOf('function workRow('));
-  const body = fn.slice(0, fn.indexOf('\n}\n'));
-  assert.ok(!/data-act="details"/.test(body), 'tapping the row already opens it');
-  assert.match(body, /node\.onclick = \(\) => \{[^}]*openWork\(w\.work_id\);\s*\}/);
-  assert.match(body, /data-act="open"/, 'and the way straight in stays');
+test('library details are available separately from reading', () => {
+  assert.match(folio, /['"]ff-details['"]/);
+  assert.match(folio, /case ['"]details['"]:\s*return openWork\(id\)/);
 });
 
 test('upkeep is not a peer of leaving kudos', () => {

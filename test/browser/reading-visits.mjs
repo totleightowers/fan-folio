@@ -64,7 +64,7 @@ try {
  await page.goto(origin);
  await page.locator('#tabs [data-tab="library"]').click();
  const story=page.locator('#works .work-card').filter({hasText:'Story 1'});
- await story.locator('.work-title-link').click();
+ await story.locator('.ff-details').click();
  await page.locator('#detail .actions .primary').waitFor();assert.equal(count(),0,'details are not reading');
  await page.locator('#detail .actions .primary').click();
  await page.locator('#workskin .userstuff').waitFor();assert.equal(count(),1);
@@ -112,7 +112,7 @@ try {
  assert.equal(await page.locator('[data-collection="visited"]').getAttribute('aria-pressed'),'true');
  await page.locator('#works .work-title-link').filter({hasText:'AO3-only story'}).waitFor();
  await page.setViewportSize({width:900,height:940});
- await story.locator('.work-title-link').click();
+ await story.locator('.ff-details').click();
  await page.locator('#preview-library').waitFor({state:'visible'});
  assert.equal(await page.locator('#preview-collection').inputValue(),'visited');
  await page.locator('#preview-collection').selectOption('all');

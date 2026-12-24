@@ -246,7 +246,8 @@ async function addSeries(seriesId) {
   const body = await res.text();
   if (!res.ok) throw new Error(`The archive answered ${res.status} for that series`);
 
-  const workIds = [...new Set(parseListing(body).works.map((w) => w.workId).filter(Boolean))]
+  const entries = parseListing(body).works;
+  const workIds = [...new Set(entries.map((w) => w.workId).filter(Boolean))]
     .map(String);
   if (!workIds.length) throw new Error('That series has no works we can see');
 
@@ -260,7 +261,8 @@ async function addSeries(seriesId) {
    * careful about. Handing back the list lets it go through the same queue as
    * everything else, which paces it, shows it, and can pause it.
    */
-  return { kind: 'series', seriesId, workIds, count: workIds.length };
+  return { kind: 'series', seriesId, workIds, count: workIds.length,
+    names: workIds.map(id => entries.find(w => String(w.workId) === id)?.title) };
 }
 
 /** One work: fetch the whole thing, parse it, hand it to the shell to store. */

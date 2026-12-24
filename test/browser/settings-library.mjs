@@ -64,7 +64,8 @@ try {
     await page.locator('#q').fill(query);
   };
   const openSettings = async () => {
-    await page.locator(await page.locator('#nav-settings').isVisible() ? '#nav-settings' : '#open-settings').click();
+    if (await page.locator('#nav-settings').isVisible()) await page.click('#nav-settings');
+    else { await page.click('#ff-more'); await page.click('#ff-panel [data-ff="nav:settings"]'); }
   };
   const chooseLibraryOption = async (id, value) => {
     await page.locator('#open-filters').click();
@@ -89,6 +90,11 @@ try {
   page.on('console', message => { if (/Content Security Policy/i.test(message.text())) blocked.push(message.text()); });
   await page.route('**/*', route => new URL(route.request().url()).hostname === '127.0.0.1' ? route.continue() : route.abort());
   await page.route('**/api/prefs', route => route.fulfill({ json: { prefs: null } }));
+  // Exercise details-first mode for the collection preview and Back journeys.
+  await page.addInitScript(() => {
+    const prefs = JSON.parse(localStorage.getItem('archive.prefs') || '{}');
+    localStorage.setItem('archive.prefs', JSON.stringify({...prefs, detailsFirst:true, startup:'home'}));
+  });
   await page.goto('http://127.0.0.1:18766');
   await page.locator('#home').waitFor({ state: 'visible' });
   for (const width of [390, 900]) {
@@ -96,16 +102,17 @@ try {
     assert.ok(await page.evaluate(() => {
       const browse = document.querySelector('#fandoms').getBoundingClientRect();
       const shelves = document.querySelector('#shelves').getBoundingClientRect();
-      return browse.bottom <= shelves.top && document.documentElement.scrollWidth <= innerWidth;
-    }), 'fandom filters sit above shelves without horizontal page overflow');
+      return browse.top >= shelves.bottom && document.documentElement.scrollWidth <= innerWidth;
+    }), 'fandom filters follow shelves without horizontal page overflow');
     assert.equal(await page.locator('#browse-kind').inputValue(), 'fandom');
-    assert.ok(await page.locator('#shelves').evaluate(el => el.getBoundingClientRect().top < 220), 'Home begins with stories, not a decorative header');
+    assert.ok(await page.locator('#ff-hero').evaluate(el => el.getBoundingClientRect().top < 220), 'Home begins with stories, not a decorative header');
     await page.locator('#browse-kind').selectOption('relationship');
     assert.match(await page.locator('.fandom-list').innerText(), /Jeon Jungkook/);
     await page.locator('#browse-kind').selectOption('fandom');
     assert.ok(await page.locator('.fandom-list .name').first().evaluate(el => el.scrollWidth <= el.clientWidth), 'short fandom names remain fully readable');
-    const homeStory = page.locator('[data-shelf="added"] .card').filter({ hasText: 'The long way home' });
-    await checkCardMetadata(homeStory);
+    const homeStory = page.locator('[data-shelf="added"] .ff-book').filter({ hasText: 'The long way home' });
+    await homeStory.locator('.ff-cover').waitFor();
+    assert.ok(await homeStory.locator('small').innerText());
     await screenshot('home-' + width);
   }
   // OTP is discoverable without selecting a pairing, survives reopening,

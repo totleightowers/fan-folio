@@ -41,7 +41,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
     /* The page holds the bridge to the library, so nothing but its own files
        may run in it. The same policy is declared in index.html. */
     private static final String CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
-    private static final int PICK_DATABASE = 1;
+    private static final int PICK_DATABASE = 1, PICK_PERSONAL = 61;
     private static final int SAVE_DATABASE = 2;
     private static final int PICK_EPUBS = 3;
     private static final int SAVE_DIAGNOSTICS = 4;
@@ -63,6 +63,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private WebView web;
+    private static final int PICK_COVER = 62;
+    private android.webkit.ValueCallback<Uri[]> coverResult;
     private WebView signInView;
     private FrameLayout root;
     private volatile SQLiteDatabase db;
@@ -119,6 +121,19 @@ public class FolioRuntime extends android.content.ContextWrapper {
         web.addJavascriptInterface(new Bridge(), "ArchiveNative");
         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
 
+        web.setWebChromeClient(new android.webkit.WebChromeClient() {
+            @Override public boolean onShowFileChooser(WebView view,
+                    android.webkit.ValueCallback<Uri[]> result, FileChooserParams params) {
+                if (view.getUrl() == null || !view.getUrl().startsWith(ORIGIN + "/")) return false;
+                if (coverResult != null) coverResult.onReceiveValue(null);
+                coverResult = result;
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg","image/png","image/webp"});
+                startActivityForResult(pick, PICK_COVER);
+                return true;
+            }
+        });
         web.setWebViewClient(new WebViewClient() {
             @Override public WebResourceResponse shouldInterceptRequest(WebView v, WebResourceRequest r) {
                 return route(r.getUrl());
@@ -411,7 +426,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
      */
     private static final String[] WORK_OWNS = {
         "chapters", "work_fts", "tags", "images",
-        "chapter_versions", "skin_versions", "reading_visits", "reading", "works",
+        "chapter_versions", "skin_versions", "folio_records", "reading_visits", "reading", "works",
     };
 
     private static final String[][] READING_COLUMNS = {
@@ -463,6 +478,14 @@ public class FolioRuntime extends android.content.ContextWrapper {
             db.execSQL("CREATE INDEX IF NOT EXISTS bookmarked_by_work "
                      + "ON bookmarked_by(work_id)");
         } catch (Exception ignored) { }
+        try {
+            db.beginTransaction();
+            try {
+                for (String sql : readAsset("web/folio.sql").split(";"))
+                    if (!sql.trim().isEmpty()) db.execSQL(sql);
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+        } catch (IOException e) { throw new IllegalStateException(e); }
         repairCompleteness(db);
         try {
             // The same repair used for imports and tested against old libraries.
@@ -2196,6 +2219,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
         }
 
         @JavascriptInterface
+        public String savePersonal(String key, String owner, String body, long changed) {
+            mustBeOurPage();
+            if (db == null) return errorJson("No library open");
+            try {
+                db.execSQL("INSERT OR REPLACE INTO folio_records(key,work_id,body,changed) VALUES (?,?,?,?)",
+                    new Object[]{key, owner.isEmpty() ? null : owner, body.isEmpty() ? null : body, changed});
+                return "{}";
+            } catch (Exception e) { return errorJson(e.getMessage()); }
+        }
+
+        @JavascriptInterface
         public String saveMeta(String key, String value) {
             mustBeOurPage();
             if (db == null) return errorJson("no library open");
@@ -2501,12 +2535,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
         /** Let the reader hand over an archive.db built elsewhere. */
         @JavascriptInterface
-        public void importDatabase() {
+        public void importDatabase() { chooseBackup(PICK_DATABASE); }
+
+        @JavascriptInterface
+        public void importPersonal() { chooseBackup(PICK_PERSONAL); }
+
+        private void chooseBackup(int request) {
             mustBeOurPage();
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType("*/*");
-            try { startActivityForResult(pick, PICK_DATABASE); } catch (Exception ignored) {}
+            try { startActivityForResult(pick, request); } catch (Exception ignored) {}
         }
 
         /**
@@ -2743,26 +2782,36 @@ public class FolioRuntime extends android.content.ContextWrapper {
      * folds the log back into the file being copied.
      */
     private void saveDatabaseTo(Uri target) {
-        try {
-            if (db != null) db.execSQL("PRAGMA wal_checkpoint(TRUNCATE)");
-        } catch (Exception ignored) {
-            // an un-checkpointable database still copies; it just may lag
-        }
-        boolean ok = true;
-        try (InputStream in = new java.io.FileInputStream(databaseFile());
-             OutputStream out = getContentResolver().openOutputStream(target)) {
-            byte[] buf = new byte[1 << 16];
-            int read;
-            while ((read = in.read(buf)) > 0) out.write(buf, 0, read);
-        } catch (Exception e) {
-            ok = false;
-        }
+        boolean ok = false;
+        // Drain the WAL, take the writer lock and check for a writer that raced
+        // the checkpoint. A busy database must never produce a stale backup.
+        try (android.database.Cursor checkpoint = db.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+            if (!checkpoint.moveToFirst() || checkpoint.getInt(0) != 0) throw new IOException("Busy backup");
+            db.beginTransaction();
+            try {
+                if (new File(databaseFile().getPath() + "-wal").length() > 0) throw new IOException("Concurrent write");
+                try (InputStream in = new java.io.FileInputStream(databaseFile());
+                     OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
+                    byte[] buf = new byte[65536];
+                    for (int read; (read = in.read(buf)) > 0;) out.write(buf, 0, read);
+                }
+                db.setTransactionSuccessful();
+            } finally { db.endTransaction(); }
+            ok = true;
+        } catch (Exception e) { ok = false; }
         final String js = ok ? "window.__backupDone && window.__backupDone()"
                              : "window.__backupFailed && window.__backupFailed()";
         runOnUiThread(new Runnable() { @Override public void run() { toPage(js); } });
     }
 
     void onActivityResult(int request, int result, Intent data) {
+        if (request == PICK_COVER) {
+            Uri chosen = result == Activity.RESULT_OK && data != null ? data.getData() : null;
+            if (coverResult != null) coverResult.onReceiveValue(chosen != null && "content".equals(chosen.getScheme())
+                    ? new Uri[]{chosen} : null);
+            coverResult = null;
+            return;
+        }
         if (request == SAVE_DIAGNOSTICS) {
             if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
                 diagnosticsResult(0);
@@ -2782,8 +2831,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
         if (data.getData() == null) return;
         if (request == SAVE_DATABASE) { saveDatabaseTo(data.getData()); return; }
-        if (request != PICK_DATABASE) return;
-        importFrom(data.getData());
+        if (request != PICK_DATABASE && request != PICK_PERSONAL) return;
+        importFrom(data.getData(), request == PICK_PERSONAL);
     }
 
     private void diagnosticsResult(final int result) {
@@ -2847,7 +2896,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
      * statements the tests exercise, inside a transaction: a merge that cannot
      * finish leaves the library exactly as it was.
      */
-    private void importFrom(Uri source) {
+    private void importFrom(Uri source, boolean personal) {
         File staged = new File(getFilesDir(), "incoming.db");
         try (InputStream in = getContentResolver().openInputStream(source);
              OutputStream out = new FileOutputStream(staged)) {
@@ -2861,8 +2910,35 @@ public class FolioRuntime extends android.content.ContextWrapper {
         }
 
         boolean first = db == null || !databaseFile().exists();
+        if (personal && first) {
+            staged.delete();
+            toPage("window.__importFailed('Import the library before transferring reading data.')");
+            return;
+        }
+        // Validate the staged copy before adopting it, including first import.
+        try (SQLiteDatabase check = SQLiteDatabase.openDatabase(staged.getPath(), null,
+                SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
+            try (android.database.Cursor c = check.rawQuery("PRAGMA quick_check(1)", null)) {
+                if (!c.moveToFirst() || !"ok".equals(c.getString(0))) throw new IOException("Corrupt backup");
+            }
+            for (String table : new String[]{"works","chapters","tags","reading"}) {
+                try (android.database.Cursor c = check.rawQuery("SELECT work_id FROM " + table + " LIMIT 1", null)) { c.moveToFirst(); }
+            }
+            migrate(check);
+            if (first && getPackageName().equals("org.fanfolio.v6preview")) {
+                check.execSQL("INSERT OR REPLACE INTO meta(key,value) VALUES ('folio.import-hold','1')");
+                check.execSQL("DELETE FROM meta WHERE key='auto-download-known'");
+            }
+        } catch (Exception e) {
+            staged.delete();
+            toPage("window.__importFailed && window.__importFailed('This file is not a readable Fan Folio backup.')");
+            return;
+        }
         if (first) {
-            staged.renameTo(databaseFile());
+            if (!staged.renameTo(databaseFile())) {
+                toPage("window.__importFailed && window.__importFailed('Could not install the backup copy.')");
+                return;
+            }
             openDatabase();
             web.reload();
             return;
@@ -2872,12 +2948,18 @@ public class FolioRuntime extends android.content.ContextWrapper {
             /* An older export may predate columns this one has, and the merge
                names them. Bringing the incoming copy up to the same shape first
                is cheaper than discovering it halfway through. */
-            SQLiteDatabase incoming = SQLiteDatabase.openDatabase(staged.getPath(), null,
-                    SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
-            migrate(incoming);
-            incoming.close();
+
 
             String[] steps = readAsset("web/merge.sql").split("\n;;\n");
+            if (personal) {
+                // A preview may be based on an older snapshot. Never replace stable text, queue or account.
+                steps = new String[]{readAsset("web/personal.sql"),
+                    "INSERT OR IGNORE INTO reading_visits (id,work_id,started_at) SELECT v.id,v.work_id,v.started_at FROM incoming.reading_visits v JOIN works w ON w.work_id=v.work_id",
+                    "INSERT OR REPLACE INTO reading(work_id,chapter,offset,chapters_read,completed_before,opened_at,updated_at,marked_later,chapter_count,imported_from) " +
+                    "SELECT i.work_id,i.chapter,i.offset,i.chapters_read,max(coalesce(i.completed_before,0),coalesce(r.completed_before,0)),coalesce(i.opened_at,r.opened_at),i.updated_at,coalesce(r.marked_later,i.marked_later),w.chapter_count,coalesce(r.imported_from,i.imported_from) " +
+                    "FROM incoming.reading i JOIN works w ON i.work_id=w.work_id LEFT JOIN reading r ON i.work_id=r.work_id " +
+                    "WHERE r.work_id IS NULL OR datetime(i.updated_at)>coalesce(datetime(r.updated_at),'')"};
+            }
             db.execSQL("ATTACH DATABASE '" + staged.getPath().replace("'", "''") + "' AS incoming");
             db.beginTransaction();
             try {

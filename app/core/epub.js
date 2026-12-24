@@ -240,8 +240,13 @@ export async function parseEpub(bytes) {
     tags(opf, 'item').map(({ attrs }) => [attr(attrs, 'id'), {
       href: resolve(opfPath, attr(attrs, 'href') || ''),
       type: attr(attrs, 'media-type'),
+      cover: (attr(attrs, 'properties') || '').split(/\s+/).includes('cover-image'),
     }])
   );
+  const legacy = tags(metadata, 'meta').find(({ attrs }) => attr(attrs, 'name') === 'cover');
+  const item = [...manifest.values()].find(entry => entry.cover) || manifest.get(attr(legacy?.attrs || '', 'content'));
+  const cover = item && /^image\/(jpeg|png|webp)$/.test(item.type) && files.has(item.href)
+    ? { bytes: files.get(item.href), type: item.type } : null;
   const spine = tags(opf, 'itemref')
     .map(({ attrs }) => manifest.get(attr(attrs, 'idref')))
     .filter((item) => item && /xhtml|html/.test(item.type || ''));
@@ -321,6 +326,7 @@ export async function parseEpub(bytes) {
   const text = chapters.map((c) => c.text).join('\n\n');
 
   return {
+    ...(cover ? { cover } : {}),
     workId,
     downloadedAt: downloadedAt ? downloadedAt.slice(0, 10) : null,
     title: textOf(metadata, 'dc:title'),

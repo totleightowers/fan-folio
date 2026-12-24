@@ -2,7 +2,7 @@ name: Release
 
 on:
   push:
-    tags: ['v*']
+    tags: ['v6.*']
   workflow_dispatch:
     inputs:
       tag:
@@ -14,7 +14,7 @@ permissions:
 
 jobs:
   release:
-    if: ${{ !startsWith(github.ref_name, 'v4.') && !startsWith(inputs.tag, 'v4.') && !startsWith(github.ref_name, 'v5.') && !startsWith(inputs.tag, 'v5.') }}
+    if: ${{ startsWith(inputs.tag || github.ref_name, 'v6.') }}
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -25,6 +25,7 @@ jobs:
           # and a rewrite that has to install over its predecessor needs the
           # ordering to be real.
           fetch-depth: 0
+          ref: ${{ inputs.tag || github.ref_name }}
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: '22'
@@ -39,7 +40,8 @@ jobs:
       - name: Which Fan Folio this tag is
         id: version
         run: |
-          TAG="${GITHUB_REF_NAME:-${{ github.event.inputs.tag }}}"
+          TAG="$(git describe --tags --exact-match HEAD)"
+          [[ "$TAG" =~ ^v6\.[0-9]+\.[0-9]+(-(alpha|beta|rc)\.[0-9]+)?$ ]] || exit 1
           NAME="${TAG#v}"
           {
             echo "tag=$TAG"
@@ -60,14 +62,16 @@ jobs:
             echo "$KEYSTORE_BASE64" | base64 -d > android/keystore.jks
             echo "signed=real" >> "$GITHUB_OUTPUT"
           else
-            echo "signed=ephemeral" >> "$GITHUB_OUTPUT"
+            echo "Release signing key missing" >&2
+            exit 1
           fi
 
       # One app. 2.x is this one, grown up — the Flutter rewrite is put down,
       # and its ideas came back here rather than its code.
       - name: Build the app
         env:
-          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS || 'ci-ephemeral' }}
+          KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
+          FOLIO_VERSION: ${{ steps.version.outputs.name }}
         run: |
           set -e
           export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
@@ -78,19 +82,17 @@ jobs:
       - name: Release notes
         run: |
           {
-            echo "Install on Android: download \`fanfolio.apk\` and open it."
-            echo
-            if [ "${{ steps.key.outputs.signed }}" = "real" ]; then
-              echo "Signed with the project key, so it installs over a previous version."
+            if [[ "${{ steps.version.outputs.name }}" == *-* ]]; then
+              echo "Fan Folio Preview installs alongside stable. Import a backup copy. Reading changes stay in Preview."
             else
-              echo "> **Signed with a throwaway CI key.** It will not install over an"
-              echo "> existing copy — uninstall first, or add \`KEYSTORE_BASE64\` and"
-              echo "> \`KEYSTORE_PASS\` as repository secrets so releases are signed properly."
+              echo "Back up your library before installing this update over stable."
             fi
           } > NOTES.md
 
       - uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
         with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          prerelease: ${{ contains(steps.version.outputs.name, '-') }}
           files: |
             android/fanfolio.apk
           body_path: NOTES.md

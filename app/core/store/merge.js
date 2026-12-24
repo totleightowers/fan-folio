@@ -16,6 +16,7 @@
  * `incoming`.
  */
 
+import { MERGE_PERSONAL } from './folio.js';
 import { REPAIR_AVAILABILITY } from './availability.js';
 
 /** Columns describing the work itself, which the incoming copy is authoritative for. */
@@ -80,6 +81,7 @@ export const MERGE_STEPS = [
    ON CONFLICT(work_id) DO UPDATE SET
      ${WORK_COLUMNS.map((c) => `${c} = excluded.${c}`).join(',\n     ')}`,
 
+  MERGE_PERSONAL,
   // A newer AO3 snapshot replaces an older one; importing it twice never adds visits.
   `UPDATE works SET (visits, last_visited, visits_synced_at) = (
        SELECT i.visits, i.last_visited, i.visits_synced_at FROM incoming.works i WHERE i.work_id = works.work_id

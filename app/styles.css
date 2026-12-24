@@ -317,21 +317,11 @@ body {
   content: 'image not stored'; color: var(--muted); font-size: .75rem; padding: .3rem .5rem; display: block;
 }
 
-#chapnav {
-  position: fixed; left: 0; right: 0; bottom: 0; z-index: 31;
-  display: flex; gap: .35rem; align-items: center;
-  background: color-mix(in srgb, var(--bg) 94%, transparent);
-  backdrop-filter: blur(8px); border-top: 1px solid var(--rule);
-  padding-block: .6rem;
-  padding-bottom: max(.6rem, env(safe-area-inset-bottom));
-  padding-inline: .5rem;
-  transition: translate var(--dur) var(--ease-out);
-}
+
 /* Out of the way while the page moves forwards, back the moment it moves
    back — which is the same gesture as reaching for it. Two pixels past the
    edge, so no hairline of the border is left showing. */
 #chapnav.away { translate: 0 calc(100% + 2px); }
-@media (prefers-reduced-motion: reduce) { #chapnav { transition: none; } }
 
 #chapnav button {
   font: inherit; background: var(--pane); color: inherit; border: 1px solid var(--rule);
@@ -1989,32 +1979,32 @@ button:disabled, .opt:disabled {
  * colour has made something self-consistent, and overriding half of it is how
  * you break a chat bubble.
  */
-[data-dark] .ao3page a,
-[data-dark] .ao3page a:link,
-[data-dark] .ao3page a:visited:hover,
-[data-dark] .ao3page a.tag { color: var(--link); }
-[data-dark] .ao3page a:visited { color: color-mix(in srgb, var(--link) 78%, var(--fg)); }
-[data-dark] .ao3page a:hover { color: var(--link); }
+[data-page-dark] .ao3page a,
+[data-page-dark] .ao3page a:link,
+[data-page-dark] .ao3page a:visited:hover,
+[data-page-dark] .ao3page a.tag { color: var(--link); }
+[data-page-dark] .ao3page a:visited { color: color-mix(in srgb, var(--link) 78%, var(--fg)); }
+[data-page-dark] .ao3page a:hover { color: var(--link); }
 
-[data-dark] .ao3page .userstuff h2,
-[data-dark] .ao3page .userstuff h3,
-[data-dark] .ao3page .userstuff h4 { color: var(--fg); }
+[data-page-dark] .ao3page .userstuff h2,
+[data-page-dark] .ao3page .userstuff h3,
+[data-page-dark] .ao3page .userstuff h4 { color: var(--fg); }
 
-[data-dark] .ao3page span.series .divider { color: var(--muted); }
+[data-page-dark] .ao3page span.series .divider { color: var(--muted); }
 
 /* Panels the archive paints light. They carry dark text of their own, so the
    background is what has to move rather than the words on it. */
-[data-dark] .ao3page table,
-[data-dark] .ao3page thead td,
-[data-dark] .ao3page th,
-[data-dark] .ao3page tr:hover,
-[data-dark] .ao3page col.name,
-[data-dark] .ao3page li.relationships a,
-[data-dark] .ao3page .statistics .index li:nth-of-type(even) {
+[data-page-dark] .ao3page table,
+[data-page-dark] .ao3page thead td,
+[data-page-dark] .ao3page th,
+[data-page-dark] .ao3page tr:hover,
+[data-page-dark] .ao3page col.name,
+[data-page-dark] .ao3page li.relationships a,
+[data-page-dark] .ao3page .statistics .index li:nth-of-type(even) {
   background: var(--pane);
   color: var(--fg);
 }
-[data-dark] .ao3page table, [data-dark] .ao3page th, [data-dark] .ao3page td {
+[data-page-dark] .ao3page table, [data-page-dark] .ao3page th, [data-page-dark] .ao3page td {
   border-color: var(--rule);
 }
 
@@ -2546,7 +2536,6 @@ button:disabled, .opt:disabled {
 #typography .reading-sheet-foot { padding-bottom: max(.5rem, env(safe-area-inset-bottom)); }
 @media (max-width: 44rem) {
   #typography { width: 100vw; }
-  #chapnav { gap: .2rem; padding-inline: .5rem; }
   #chapnav button { padding-inline: .4rem; min-width: 2.75rem; }
   #chappos { flex: 1; justify-content: center; white-space: nowrap; }
   #on-archive { display: none; }

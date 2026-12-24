@@ -19,7 +19,7 @@ try {
   await page.goto(base + '/');
   await page.waitForSelector('#shelves > *');
   await page.click('#tabs [data-tab=library]');
-  await page.locator('#works .work-title-link').filter({ hasText: 'Apple orchard' }).click();
+  await page.locator('#works .work-card').filter({ hasText: 'Apple orchard' }).locator('.ff-details').click();
   await page.locator('#preview-story .work-title').filter({ hasText: 'Apple orchard' }).waitFor();
 
   // The list stays beside the story, with the story given most of the width.
@@ -72,7 +72,7 @@ try {
 
   // Wide, as well as upright.
   await page.setViewportSize({ width: 1280, height: 800 });
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   await page.locator('#preview-library').waitFor({ state: 'visible' });
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
 

@@ -59,6 +59,7 @@ jobs:
         env:
           PLAYWRIGHT_MODULE: /tmp/folio-browser/node_modules/playwright/index.mjs
         run: |
+          node test/browser/folio.mjs
           node test/browser/settings-library.mjs
           node test/browser/image-recovery.mjs
           node test/browser/reading-visits.mjs

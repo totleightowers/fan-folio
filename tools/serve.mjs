@@ -11,6 +11,7 @@ import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { extname, join, normalize } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
+import { WRITE_PERSONAL } from '../app/core/store/folio.js';
 import { RECORD_VISIT } from '../app/core/store/visits.js';
 import { INDEX_FIRST, deleteStatements, TOMBSTONE } from '../app/core/store/delete.js';
 import { isHidden, worksByPattern } from '../app/core/store/blocked.js';
@@ -85,6 +86,18 @@ createServer({ maxHeaderSize: 2 * 1024 * 1024 }, async (req, res) => {
       if (answer !== undefined) return json(res, answer);
     }
 
+    if (p === '/api/folio' && req.method === 'POST') {
+      if (req.headers['content-type'] !== 'application/json') return json(res, { error: 'Expected JSON' }, 400);
+      let input = '';
+      req.setEncoding('utf8');
+      for await (const chunk of req) {
+        input += chunk;
+        if (input.length > 1000000) return json(res, { error: 'Record too large' }, 413);
+      }
+      const { key, owner, body, changed } = JSON.parse(input);
+      db.prepare(WRITE_PERSONAL).run(key, owner || null, body || null, changed);
+      return json(res, { ok: true });
+    }
     if (p === '/api/restart' && req.method === 'POST') {
       const workId = url.searchParams.get('workId');
       if (!workId) return json(res, { error: 'no work' }, 400);

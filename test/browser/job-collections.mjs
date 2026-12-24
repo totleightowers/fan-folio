@@ -29,7 +29,7 @@ try {
   await openJob('Downloaded set');
   await expectRows(['Apple orchard']);
   assert.match(await page.locator('#job-collection-summary').innerText(),/2 need attention/);
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   await page.locator('#detail').waitFor({state:'visible'});
   await page.click('#back');
   await expectRows(['Apple orchard']);
@@ -99,7 +99,7 @@ try {
   // Tablet detail still browses just this job; no unrelated collection leaks in.
   await page.setViewportSize({width:1000,height:950});
   await openJob('Downloaded set');
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   await page.waitForFunction(()=>document.querySelectorAll('#preview-choices strong').length===1);
   await page.click('#back');
   await page.click('#library-collections [data-collection=all]');

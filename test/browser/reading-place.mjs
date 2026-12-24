@@ -18,10 +18,11 @@ const topParagraph = () => page.evaluate(() => {
   return null;
 });
 try {
+  await page.addInitScript(() => { if (!localStorage.getItem('archive.prefs')) localStorage.setItem('archive.prefs', JSON.stringify({ startup: 'home' })); });
   await page.goto(base + '/');
   await page.waitForSelector('#shelves > *');
   await page.click('#tabs [data-tab=library]');
-  await page.locator('#works .work-title-link').first().click();
+  await page.locator('#works .ff-details').first().click();
   await page.locator('#preview-story .work-title').waitFor();
 
   // The work page: one full-width thing to do, the rest as quiet links on one line.
@@ -80,6 +81,7 @@ try {
   await page.waitForSelector('#workskin .userstuff');
   await page.waitForFunction(() => Math.abs(window.scrollY - 60) < 3);
 
+  await page.click('#back');
   // A place saved before this version has only an offset, and still opens by it.
   await page.evaluate(() => {
     const key = Object.keys(localStorage).find(k => /position/.test(k));
