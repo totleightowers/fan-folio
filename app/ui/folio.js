@@ -1,10 +1,9 @@
 import { $, $$, authorsOf } from './dom.js';
 import { api, isNative } from '../api.js';
 import { art, b, ib, logo, ico, esc, colour } from './illustrations.js';
-import { workspace as ws, hydrate, put, persist, records, list } from './personal.js';
+import { workspace as ws, hydrate, put, persist, records, list, saveCover } from './personal.js';
 import { readingStatus } from '../core/reading.js';
-import { parseListing } from '../core/ao3/parse.js';
-import { ORIGIN } from '../core/ao3/urls.js';
+import { createDiscovery } from './discovery.js';
 import { createReader } from './folio-reader.js';
 import { appearance, appearancePanel } from './folio-themes.js';
 
@@ -67,8 +66,7 @@ export async function customCover(id, file) {
       width = img.width * scale,
       height = img.height * scale;
     canvas.getContext('2d').drawImage(img, (360 - width) / 2, (540 - height) / 2, width, height);
-    put('cover:' + id, canvas.toDataURL('image/jpeg', 0.85), id);
-    put('custom:' + id, { id }, id);
+    return await saveCover(id, canvas.toDataURL('image/jpeg', 0.85));
   } finally {
     URL.revokeObjectURL(url);
   }
@@ -91,10 +89,8 @@ export function createFolio(host) {
     latest = [],
     browse = {},
     drag = null,
-    request = 0,
-    remotePage = 1,
-    remote = [],
-    lastQuery = null;
+    request = 0;
+  const discovery = createDiscovery(host);
   const dialog = $('#ff-panel'),
     html = document.documentElement;
   const shelves = () => list('collection').sort((a, b) => a.order - b.order);
@@ -249,7 +245,15 @@ export function createFolio(host) {
           '</div>'
         : '');
   }
+  // Personal shelves and visible covers need the restored records even when
+  // the Home query wins the race on a large backup.
+  let restored = false,
+    pendingHome = null;
   function home(data) {
+    if (!restored) {
+      pendingHome = data;
+      return;
+    }
     browse = data.browse ?? {};
     const all = data.shelves || [];
     latest = all.find((s) => s.key === 'reading')?.works.filter((w) => w.has_text) || [];
@@ -375,7 +379,10 @@ export function createFolio(host) {
     html.dataset.screen = next;
     if (next !== 'reader') reader.leave();
     refreshTabs();
-    if (next === 'explore') paintExplore();
+    if (next === 'explore') {
+      paintExplore();
+      discovery.refresh();
+    }
     if (next === 'highlights' || next === 'statistics') reader.dashboard(next);
     if (next === 'collections') collectionList();
     if (next === 'settings') $('#ff-settings-link').hidden = false;
@@ -484,57 +491,6 @@ export function createFolio(host) {
             '</div></section>',
         )
         .join('') + line('authors', 'Library', 'Authors and all filters');
-  }
-  async function live(pageNumber) {
-    const query = pageNumber === 1 ? new URLSearchParams(new window.FormData($('#ff-archive'))) : lastQuery;
-    if (!query) return;
-    const url = new URL('/works/search', ORIGIN);
-    url.searchParams.set('page', pageNumber);
-    for (const [key, v] of query) if (v.trim()) url.searchParams.set('work_search[' + key + ']', v.trim());
-    const box = $('#ff-online');
-    box.textContent = 'Checking AO3…';
-    $('#ff-submit').disabled = true;
-    try {
-      if (!isNative) throw new Error('Live AO3 search is available in the Android app.');
-      const data = parseListing(await host.archivePage(url.href));
-      remote = data.works;
-      remotePage = pageNumber;
-      lastQuery = query;
-      box.innerHTML =
-        remote
-          .map(
-            (w, i) =>
-              '<article><h3>' +
-              esc(w.title) +
-              '</h3><small>' +
-              esc(w.authors.join(', ')) +
-              ' · ' +
-              esc(w.rating) +
-              '</small><p>' +
-              esc(w.warnings.join(' · ')) +
-              '</p><p>' +
-              esc(w.summary) +
-              '</p><div class="ff-flex">' +
-              b('online:' + i, 'Read', 'ff-chip') +
-              b('download:' + i, 'Save', 'ff-chip') +
-              b('background:' + i, 'Background tab', 'ff-chip') +
-              '</div></article>',
-          )
-          .join('') || '<p>No matching works found.</p>';
-      box.insertAdjacentHTML(
-        'beforeend',
-        '<div class="ff-between">' +
-          (remotePage > 1 ? b('live:-1', 'Previous', 'ff-chip') : '') +
-          'Page ' +
-          remotePage +
-          (remotePage < data.pagination.total ? b('live:1', 'Next', 'ff-chip') : '') +
-          '</div>',
-      );
-    } catch (e) {
-      box.textContent = e.message;
-    } finally {
-      $('#ff-submit').disabled = false;
-    }
   }
   function searchExtras(q, box) {
     const includes = (v) => String(v).toLowerCase().includes(q.toLowerCase());
@@ -687,8 +643,7 @@ export function createFolio(host) {
         input.onchange = async () => {
           try {
             if (input.files[0]) {
-              await customCover(id, input.files[0]);
-              refreshCovers(id);
+              if (await customCover(id, input.files[0])) refreshCovers(id);
             }
           } catch {
             toast('Image could not be opened');
@@ -698,9 +653,8 @@ export function createFolio(host) {
         return;
       }
       case 'resetcover':
-        put('cover:' + id, null, id);
-        put('custom:' + id, null, id);
-        return refreshCovers(id);
+        if (await saveCover(id, null)) refreshCovers(id);
+        return;
       case 'facet':
         return host.openTag(
           id === 'rating' ? null : browse[id][x].name,
@@ -710,17 +664,18 @@ export function createFolio(host) {
         goToTab('library');
         $('#open-filters').click();
         return;
+      case 'archive-login':
+        return discovery.signIn();
+      case 'retry-search':
       case 'live':
-        return live(remotePage + Number(id));
+        return discovery.search(Number(id));
       case 'online':
       case 'download':
       case 'background': {
-        const workId = String(remote[id].workId);
         const seq = ++request;
-        toast('Checking saved copy…');
-        await host.acquire(workId);
-        if (cmd === 'online' && seq === request) return activate(workId);
-        if (cmd === 'background') return add(await page(workId));
+        if (!(await discovery.acquire(id))) return;
+        if (cmd === 'online' && seq === request) return activate(id);
+        if (cmd === 'background') return add(await page(id));
         return toast('Saved to your library');
       }
       case 'personal':
@@ -753,18 +708,6 @@ export function createFolio(host) {
   function init() {
     $('#ff-brand').innerHTML = logo + 'Fan Folio';
     $('#ff-brand').onclick = () => goToTab('home');
-    $('#ff-archive').onsubmit = (e) => {
-      e.preventDefault();
-      live(1);
-    };
-    $('#ff-local-tab').onclick = () => toggleOnline(false);
-    $('#ff-online-tab').onclick = () => toggleOnline(true);
-    function toggleOnline(online) {
-      $('#ff-local').hidden = online;
-      $('#ff-remote').hidden = !online;
-      $('#ff-local-tab').classList.toggle('selected', !online);
-      $('#ff-online-tab').classList.toggle('selected', online);
-    }
     $('#ff-night').innerHTML = ico('moon');
     $('#ff-rail').innerHTML =
       '<div class="ff-caption">Your space</div>' +
@@ -875,6 +818,7 @@ export function createFolio(host) {
   init();
   return {
     reader,
+    resetDiscovery: discovery.reset,
     route,
     home,
     decorateDetails,
@@ -882,8 +826,14 @@ export function createFolio(host) {
     searchExtras,
     forget,
     restore: async () => {
-      await hydrate(positions, toast);
-      refreshTabs();
+      try {
+        await hydrate(positions, toast);
+      } finally {
+        restored = true;
+        refreshTabs();
+        if (pendingHome) home(pendingHome);
+        pendingHome = null;
+      }
     },
     resume: () => (ws.reading && ws.active && prefs.startup !== 'home' ? activate(ws.active) : null),
     appearance: () => appearance(prefs),

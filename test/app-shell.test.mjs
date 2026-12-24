@@ -2874,7 +2874,7 @@ test('a face that ships with the app is not fetched from Google', () => {
  */
 test('a tick releases a wait that is owed, and only one that is owed', async () => {
   const from = js.indexOf('const waitingOnTheArchive = new Set();');
-  const to = js.indexOf('function paced(run) {');
+  const to = js.indexOf('function paced(run, onWait) {');
   const source = js.slice(from, to) + '\nreturn untilDue;';
 
   /* A clock that only moves when this test moves it, and timers that never

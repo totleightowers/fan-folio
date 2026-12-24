@@ -23,13 +23,17 @@ A full library merge keeps reading positions already on this device. **Transfer 
 
 Tap a saved title to read or reuse its tab. Tap **Details** to see the summary first. To keep browsing, open the work’s **⋯** menu and choose **Open in background**. Tap the numbered button for open works, pinning, reordering, closing and reopening. On tablets, use the tab strip or the reading sidebar. The default startup setting reopens the last active reader if you left the app while reading.
 
+Preview asks the reader to save your place when Android pauses it. If Android reclaims the reader window, Preview can rebuild it from the saved workspace. If the window crashes, Preview opens Home so you can choose which saved tab to reopen. A second failure within 30 seconds offers **Reopen** to avoid a crash loop.
+
 The percentage and slider show progress through all published chapters, weighted by word count when available. Drag to preview the destination chapter and release to jump there. For an archived chapter, the slider stays within that copy.
 
 The reader's **⋯** menu offers bookmarks, notes, position history, focus mode and comparison on wide screens. Select a passage to highlight it. Use the dock's magnifying glass to find text across chapters and close Find to return to your place. Private reading keeps the work out of tabs, local visits, progress and reading statistics. Explicit online actions still use the signed-in account.
 
 ## Browse and customise
 
-- **Explore** starts with your local library. The AO3 tab uses the Android archive connection. Read and Background tab both save a local copy first.
+- **Explore** starts with your local library. The AO3 tab shows your sign-in state and uses the same request queue as downloads. A countdown appears while AO3 requests are spaced out. Results respect removals and author blocks, including the library rule for collaborations. Changing accounts clears the previous search.
+- Choose **Read** or **Background tab** to save a local copy and open it. Works marked **Saved** reuse the local copy. Background tabs keep your current place until you switch.
+- Use a work’s **⋯ → Choose cover image** to set artwork. Preview stores the resized cover with your library. Choose **Restore illustrated cover** to remove it.
 - Use **Collections** to make shelves. Apply your filters and select **Save collection** for a smart collection. The collection editor controls shelf order, sort and display.
 - **Appearance & layout** controls interface and reading colours, the dock, presets, tab behaviour, cover size and Home shelves. The Android preview starts in Charcoal on a fresh install. Pick a separate page colour such as Linen for light prose.
 - **Statistics** and the yearly view use local reading activity recorded from v6 onward. Word counts and time remaining are estimates. The opt-out is under Appearance.
@@ -40,4 +44,17 @@ Run `bash android/build.sh` for a local preview and verify the generated package
 
 SQLite holds personal records, including the workspace, chapter anchors, collections, annotations, artwork and daily reading activity. **Transfer preview reading data** merges personal records, visits and newer progress for existing works without replacing stable text, queued downloads or account details. Back up both databases before testing a transfer. Reading preferences are device-local.
 
-Before stable, verify installation beside v3, a full backup and restore, personal data transfer, Android process death and resume, image picking and signed-in AO3 discovery on a device. The browser journeys exercise the shared UI offline.
+## Remaining checks before stable
+
+The automated tests exercise the SQLite merge, the native transfer and recovery logic, and the shared interface. Browser tests use a simulated archive connection. Run the device checks with separate backup files, keeping the original v3 installation and library intact.
+
+| Area | Automated coverage | Still to verify on Android |
+| --- | --- | --- |
+| Installation and upgrade | Package identity, signature and preview release workflow | Update Preview in place beside v3. Rehearse the eventual stable upgrade on a disposable copy of v3. |
+| Large libraries | Large streamed copies, incomplete files and database merges | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
+| Transfer | Repeated transfers, missing chapters, conflicting places and visits | Transfer between two test copies. Confirm that the newer place wins and text, jobs and sign-in stay intact. |
+| Reading | Tab order, pins, paragraph restoration, private reading and renderer recovery | Test a full Android process stop, low memory, rotation and returning during downloads. Verify that closing Find restores the original place. |
+| Covers | Choose, reload, reject a damaged image and reset | Try the system picker, including cancellation and a large photo. |
+| Explore | Signed-in responses, filtering, pagination, background tabs, waiting and account reset | Search while signed in, open a restricted work, check saved offline reading and sign out. |
+
+Keep v3 stable until the device checks and upgrade rehearsal are complete. Read-aloud remains outside the v6 plan.

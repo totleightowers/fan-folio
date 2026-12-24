@@ -63,6 +63,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
             java.util.regex.Pattern.CASE_INSENSITIVE);
 
     private WebView web;
+    private volatile Bridge bridge;
+    private long lastRendererLoss;
     private static final int PICK_COVER = 62;
     private android.webkit.ValueCallback<Uri[]> coverResult;
     private WebView signInView;
@@ -112,6 +114,11 @@ public class FolioRuntime extends android.content.ContextWrapper {
         root = new FrameLayout(viewContext);
         root.setBackgroundColor(0xFF000000);
 
+        createReaderView();
+        openOnStart();
+    }
+
+    private void createReaderView() {
         web = new WebView(viewContext);
         imageUserAgent = WebSettings.getDefaultUserAgent(this);
         WebSettings s = web.getSettings();
@@ -125,7 +132,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
             web.setRendererPriorityPolicy(WebView.RENDERER_PRIORITY_IMPORTANT, false);
         web.setOverScrollMode(View.OVER_SCROLL_NEVER);
         web.setBackgroundColor(0xFF000000);
-        web.addJavascriptInterface(new Bridge(), "ArchiveNative");
+        bridge = new Bridge();
+        web.addJavascriptInterface(bridge, "ArchiveNative");
         android.webkit.CookieManager.getInstance().setAcceptCookie(true);
 
         web.setWebChromeClient(new android.webkit.WebChromeClient() {
@@ -153,7 +161,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
             }
             @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 DownloadDiagnostics.event("renderer_gone", "crashed", detail.didCrash(), "priority", detail.rendererPriorityAtExit());
-                return super.onRenderProcessGone(view, detail);
+                recoverRenderer(view, detail.didCrash());
+                return true;
             }
             @Override public boolean shouldOverrideUrlLoading(WebView v, WebResourceRequest r) {
                 Uri u = r.getUrl();
@@ -178,9 +187,51 @@ public class FolioRuntime extends android.content.ContextWrapper {
             }
         });
 
-        root.addView(web, new FrameLayout.LayoutParams(
+        // Keep any native transfer or sign-in panel above a replacement reader.
+        root.addView(web, 0, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        openOnStart();
+        if (progress != null)
+            web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+    }
+
+    // Android can reclaim just the renderer while the process still owns the
+    // database, download service and an in-flight import. Rebuild only the view.
+    private void recoverRenderer(WebView lost, boolean crashed) {
+        if (lost != web) return;
+        pageTrusted = ready = false;
+        coverResult = null;
+        archiveRequests.discard();
+        bridge.queryThread.shutdownNow();
+        root.removeView(lost);
+        lost.destroy();
+        createReaderView();
+        if (!loaded || opening) return; // openOnStart will finish loading it
+
+        long now = android.os.SystemClock.elapsedRealtime();
+        boolean repeated = lastRendererLoss != 0 && now - lastRendererLoss < 30000;
+        lastRendererLoss = now;
+        if (repeated && (progress == null || waitingForPage)) {
+            // Do not keep reopening a page that immediately kills the renderer.
+            if (progress == null) showProgress("Recovering Fan Folio", "");
+            waitingForPage = false;
+            ui.removeCallbacks(pageTimeout);
+            progress.retry("The reader stopped again", "Your saved tabs are still available. Reopen Fan Folio on Home.",
+                new Runnable() { @Override public void run() {
+                    hideProgress();
+                    web.loadUrl(ORIGIN + "/index.html?recovery=home");
+                }});
+            return;
+        }
+        if (progress == null) {
+            showProgress("Restoring Fan Folio", "Reopening your saved tabs…");
+            waitForPage();
+        }
+        web.loadUrl(ORIGIN + (crashed || repeated ? "/index.html?recovery=home" : "/index.html"));
+    }
+
+    void saveReadingPlace(MainActivity screen) {
+        if (activity.get() == screen && ready)
+            toPage("window.__saveReadingPlace && window.__saveReadingPlace()");
     }
 
     private void load() {
@@ -693,6 +744,18 @@ public class FolioRuntime extends android.content.ContextWrapper {
         s.setAllowFileAccess(false);
         s.setAllowContentAccess(false);
         signInView.setWebViewClient(new WebViewClient() {
+            @Override public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
+                if (view == signInView) {
+                    root.removeView(signInPanel);
+                    signInPanel.removeView(view);
+                    signInView = null;
+                    signInPanel = null;
+                    view.destroy();
+                    android.widget.Toast.makeText(FolioRuntime.this, "Sign-in interrupted. Please try again.",
+                        android.widget.Toast.LENGTH_LONG).show();
+                }
+                return true;
+            }
             @Override public void onPageFinished(WebView v, String url) {
                 // the archive redirects away from /users/login once it accepts
                 if (url != null && !url.contains("/users/login") && isSignedIn()) {
@@ -1414,7 +1477,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         @JavascriptInterface
         public void libraryPainted() {
             mustBeOurPage();
-            ui.post(new Runnable() { @Override public void run() { if (waitingForPage) hideProgress(); }});
+            ui.post(new Runnable() { @Override public void run() { if (bridge == Bridge.this && waitingForPage) hideProgress(); }});
         }
 
         /** Sent only after saved queues are restored, including on a service-only start. */
@@ -1423,6 +1486,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
             mustBeOurPage();
             DownloadDiagnostics.event("js_ready", "pending", pending);
             runOnUiThread(new Runnable() { @Override public void run() {
+                if (bridge != Bridge.this) return;
                 ready = true;
                 // A share may arrive between JS restoring its queue and this
                 // callback running. Keep the service alive for that handoff.
@@ -1433,7 +1497,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         }
 
         private void mustBeOurPage() {
-            if (!pageTrusted) throw new SecurityException("not available to this page");
+            if (!pageTrusted || this != bridge) throw new SecurityException("not available to this page");
         }
 
         /** Is there an archive to read, and can it do full-text search? */
@@ -1557,7 +1621,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (queryAnswers.size() > 64) queryAnswers.clear();
                 queryAnswers.put(id, answer);
                 runOnUiThread(new Runnable() { @Override public void run() {
-                    if (ready) toPage("window.__queryDone && window.__queryDone(\"" + id + "\")");
+                    if (ready && bridge == Bridge.this) toPage("window.__queryDone && window.__queryDone(\"" + id + "\")");
                 }});
             }});
         }

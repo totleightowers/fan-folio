@@ -13,7 +13,7 @@ function fixture(archiveRequest=()=>assert.fail()) {
     const nextGap=()=>100, keepPacing=()=>{}, wait=untilDue, retryDelay=()=>100;
     const slowDown=()=>{coolUntil=Math.max(coolUntil,Date.now()+300000);};
     const isTransient=()=>false;
-    ${method('function paced(run)')}
+    ${method('function paced(')}
     ${method('async function archivePage(')}
     return {paced,archivePage,setCooldown:until=>{coolUntil=until;},setLast:at=>{lastArchiveAt=at;}};
   `);

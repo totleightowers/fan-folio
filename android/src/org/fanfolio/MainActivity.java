@@ -40,7 +40,11 @@ public class MainActivity extends Activity {
     }
 
     @Override protected void onResume() { super.onResume(); DownloadDiagnostics.event("activity_resume"); }
-    @Override protected void onPause() { DownloadDiagnostics.event("activity_pause"); super.onPause(); }
+    @Override protected void onPause() {
+        DownloadDiagnostics.event("activity_pause");
+        if (runtime != null) runtime.saveReadingPlace(this);
+        super.onPause();
+    }
     @Override protected void onStop() { DownloadDiagnostics.event("activity_stop"); super.onStop(); }
 
     private void registerBackGesture() {

@@ -16,8 +16,10 @@ export function put(key, value, owner = '') {
     try {
       const res = JSON.parse(window.ArchiveNative.savePersonal(key, String(owner), body, changed));
       if (res.error) throw new Error(res.error);
+      return true;
     } catch {
       notice('Could not save reading data. Check available storage.');
+      return false;
     }
   } else {
     const encoded = JSON.stringify({ key, owner, body, changed });
@@ -30,16 +32,34 @@ export function put(key, value, owner = '') {
           keepalive: encoded.length < 4000,
         });
         if (!r.ok) throw new Error();
+        return true;
       })
-      .catch(() => notice('Could not save reading data.'));
+      .catch(() => {
+        notice('Could not save reading data.');
+        return false;
+      });
+    return serial;
   }
+}
+// One database row is the source of truth for both the image and its presence.
+export async function saveCover(id, uri) {
+  if (!(await put('cover:' + id, uri, id))) return false;
+  if (uri) records.set('custom:' + id, { id });
+  else records.delete('custom:' + id);
+  return true;
 }
 export const persist = () => put('workspace', workspace);
 export async function hydrate(positions, report) {
   notice = report;
-  for (let offset = 0; ; offset += 250) {
-    const { rows = [] } = await api('/api/folio?offset=' + offset);
+  let after = '';
+  for (;;) {
+    const { rows = [] } = await api('/api/folio?after=' + encodeURIComponent(after));
     for (const { key, body } of rows) {
+      if (key.startsWith('cover:')) {
+        const id = key.slice(6);
+        records.set('custom:' + id, { id });
+        continue;
+      }
       try {
         const v = JSON.parse(body);
         if (!v || typeof v !== 'object') continue;
@@ -52,6 +72,7 @@ export async function hydrate(positions, report) {
       }
     }
     if (rows.length < 250) break;
+    after = rows.at(-1).key;
   }
   Object.assign(workspace, new Workspace(records.get('workspace')));
   // Reconcile titles and visibility in batches without loading chapter bodies.

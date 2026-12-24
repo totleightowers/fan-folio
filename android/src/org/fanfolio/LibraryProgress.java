@@ -123,6 +123,11 @@ final class LibraryProgress extends FrameLayout {
         });
     }
 
+    void retry(String heading, String why, Runnable reopen) {
+        failed(heading, why, reopen);
+        dismiss.setText("Reopen");
+    }
+
     boolean back() {
         if (dismiss.getVisibility() == View.VISIBLE) dismiss.performClick();
         return true;

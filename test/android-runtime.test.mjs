@@ -182,3 +182,75 @@ test('the page and the shell declare one content security policy, and it allows 
   assert.equal(/<script(?![^>]*\bsrc=)/.test(html), false, 'no inline script');
   assert.equal(/\son[a-z]+="/.test(html), false, 'no inline handlers');
 });
+
+test('renderer loss replaces only the page and keeps an active library transfer intact', t => {
+  if (spawnSync('javac', ['-version']).error) { t.skip('JDK unavailable'); return; }
+  const source = readFileSync(new URL('../android/src/org/fanfolio/FolioRuntime.java', import.meta.url), 'utf8');
+  const recover = source.slice(source.indexOf('    private void recoverRenderer('), source.indexOf('    void saveReadingPlace('))
+    .replace('android.os.SystemClock.elapsedRealtime()', 'clock');
+  const java = `
+public class Recovery {
+  static class WebView {
+    String url;
+    boolean removed, destroyed;
+    void loadUrl(String address) { if (destroyed) throw new AssertionError(); url = address; }
+    void destroy() { if (!removed) throw new AssertionError(); destroyed = true; }
+  }
+  static class Root { void removeView(WebView view) { view.removed = true; } }
+  static class Bridge {
+    Bridge queryThread = this;
+    boolean stopped;
+    void shutdownNow() { stopped = true; }
+  }
+  static class Progress {
+    Runnable reopen;
+    void retry(String title, String message, Runnable action) { reopen = action; }
+  }
+  final String ORIGIN="https://test";
+  boolean loaded=true, ready=true, pageTrusted=true, opening, waitingForPage;
+  long lastRendererLoss, clock=50000;
+  Object coverResult=new Object(), pageTimeout;
+  Recovery ui=this, archiveRequests=this;
+  Root root=new Root();
+  WebView web=new WebView();
+  Bridge bridge=new Bridge();
+  Progress progress;
+  void createReaderView(){ web=new WebView(); bridge=new Bridge(); }
+  void showProgress(String title,String detail){ progress=new Progress(); }
+  void waitForPage(){ waitingForPage=true; }
+  void hideProgress(){ progress=null; waitingForPage=false; }
+  void removeCallbacks(Object timeout){}
+  void discard(){}
+  ${recover}
+  void run() {
+    WebView old=web;
+    Bridge previous=bridge;
+    recoverRenderer(old,false);
+    assert old.destroyed && previous.stopped && !ready && !pageTrusted && coverResult==null;
+    assert waitingForPage && web.url.equals(ORIGIN+"/index.html");
+    WebView replacement=web;
+    recoverRenderer(old,false);
+    assert replacement==web;
+    recoverRenderer(web,true);
+    assert web.url==null && !waitingForPage && progress.reopen!=null;
+    progress.reopen.run();
+    assert progress==null && web.url.endsWith("?recovery=home");
+    clock+=60000;
+    Progress transfer=progress=new Progress();
+    recoverRenderer(web,true);
+    assert progress==transfer && !waitingForPage && web.url.endsWith("?recovery=home");
+    opening=true; loaded=false;
+    recoverRenderer(web,false);
+    assert progress==transfer && web.url==null;
+  }
+  public static void main(String[] args){ new Recovery().run(); }
+}`;
+  const dir = mkdtempSync(join(tmpdir(), 'folio-renderer-'));
+  try {
+    writeFileSync(join(dir,'Recovery.java'),java);
+    const build = spawnSync('javac',[join(dir,'Recovery.java')],{encoding:'utf8'});
+    assert.equal(build.status,0,build.stderr);
+    const run = spawnSync('java',['-ea','-cp',dir,'Recovery'],{encoding:'utf8'});
+    assert.equal(run.status,0,run.stderr);
+  } finally { rmSync(dir,{recursive:true,force:true}); }
+});

@@ -345,6 +345,20 @@
   margin: 1rem 0;
   max-width: 37rem;
 }
+#ff-online article h3 {
+  margin: 0.25rem 0;
+  font: 600 1.22rem/1.3 Georgia, serif;
+}
+#ff-online article p {
+  margin: 0.55rem 0;
+}
+#ff-online article .ff-flex {
+  margin-top: 0.9rem;
+}
+.ff-result-meta, #ff-search-status {
+  color: var(--ink-mute);
+  font-size: 0.88rem;
+}
 #ff-online article,
 .ff-note,
 #ff-tools,

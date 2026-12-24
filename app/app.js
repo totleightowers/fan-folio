@@ -4552,7 +4552,7 @@ window.__tick = () => {
   return true; // Android can distinguish a live runner from an unresponsive page.
 };
 
-function paced(run) {
+function paced(run, onWait) {
   const turn = archiveTurn;
   let release;
   archiveTurn = new Promise((r) => { release = r; });
@@ -4566,8 +4566,10 @@ function paced(run) {
         const now = Date.now();
         const owed = Math.max(coolUntil - now, gap - (now - lastArchiveAt), 0);
         if (owed <= 0) break;
+        onWait?.(now + owed);
         await untilDue(owed);
       }
+      onWait?.(0);
       lastArchiveAt = Date.now();
       keepPacing();
       return await run();
@@ -4577,7 +4579,7 @@ function paced(run) {
   })();
 }
 
-async function archivePage(url, { attempts = 4, jobId = null } = {}) {
+async function archivePage(url, { attempts = 4, jobId = null, onWait, isCurrent } = {}) {
   let failure;
   for (let attempt = 0; attempt < attempts; attempt++) {
     if (attempt) await wait(retryDelay(attempt));
@@ -4585,12 +4587,13 @@ async function archivePage(url, { attempts = 4, jobId = null } = {}) {
       const response = await paced(async () => {
         if (jobId !== null && jobs.isStopped(jobId)) throw new Error('Stopped');
         if (jobId !== null && ['paused', 'pausing'].includes(jobs.list().find(j => j.id === jobId)?.state)) return null;
+        if (isCurrent && !isCurrent()) throw new Error('Stopped');
         const res = await archiveRequest(url);
         const body = await res.text();
         // Publish a rate-limit cooldown before releasing the next request's turn.
         if (res.status === 429) slowDown();
         return { res, body };
-      });
+      }, onWait);
       // Release the pacing lock while paused, including between retry attempts.
       if (!response) {
         if (!await jobs.waitUntilRunnable(jobId)) throw new Error('Stopped');
@@ -4632,6 +4635,7 @@ async function whoAmI() {
 
 /** The account may not be the same one. Ask again before trusting the name. */
 function forgetArchiveUser() {
+  folio.resetDiscovery();
   if (!prefs.archiveUser) return;
   delete prefs.archiveUser;
   save(PREFS_KEY, prefs);
@@ -6718,6 +6722,10 @@ function flushReading() {
   capturePlace();
   folio.reader.stop();
 }
+// Android can pause the Activity before the normal scroll debounce has fired.
+window.__saveReadingPlace = () => {
+  if (!document.hidden && showing() === 'reader') capturePlace();
+};
 addEventListener('pagehide', flushReading);
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) flushReading();
@@ -7432,16 +7440,32 @@ async function start() {
 
   await adoptImportedTheme();
   await Promise.all([painted, restored]);
-  if (!redirected && showing() === 'home') await folio.resume();
+  if (!redirected && showing() === 'home') {
+    if (new URLSearchParams(location.search).get('recovery') === 'home') {
+      window.history.replaceState(null, '', location.pathname);
+      toast('Reader interrupted. Your saved tabs are available in Open works.');
+    } else await folio.resume();
+  }
 }
 
 const folio = createFolio({
   prefs, toast, openWork, openChapter, openLibraryAs, goToTab, showing, view, applyPrefs,
   positions, openSheet, filterParams, setLibraryDensity, openTag, archivePage,
   back: goBack, anchor: blockAtTop,
-  async acquire(id) {
+  discoverable(works) {
+    const ids = works.map(w => w.workId);
+    const gone = deletedAmong(ids);
+    const blocked = blockedNames();
+    const known = savedWorkStats(ids);
+    return works.filter(w => !gone.has(w.workId) && !isHidden(w.authors, blocked) && !known.get(w.workId)?.hidden)
+      .map(w => ({ ...w, saved: known.get(w.workId)?.saved_chapters > 0 }));
+  },
+  async acquire(id, { onWait, isCurrent } = {}) {
     if (deletedAmong([id]).has(id)) throw new Error('This work was removed. Allow it in Settings first.');
-    if (!heldWithText([id], { unknownIsHeld: false }).has(id)) await paced(() => addWork(id));
+    if (!heldWithText([id], { unknownIsHeld: false }).has(id)) await paced(() => {
+      if (isCurrent && !isCurrent()) throw new Error('Stopped');
+      return addWork(id);
+    }, onWait);
   },
   pauseTracking() { capturePlace(); readingIsTransient = true; transientForever = true; },
   resumeTracking() {
