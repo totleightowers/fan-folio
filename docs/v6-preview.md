@@ -17,6 +17,8 @@ The import screen shows elapsed time and bytes copied. A percentage appears when
 
 Tap a saved title to read or reuse its tab. Tap **Details** to see the summary first. To keep browsing, open the work’s **⋯** menu and choose **Open in background**. Tap the numbered button for open works, pinning, reordering, closing and reopening. On tablets, use the tab strip or the reading sidebar. The default startup setting reopens the last active reader if you left the app while reading.
 
+The percentage and slider show progress through all published chapters, weighted by word count when available. Drag to preview the destination chapter and release to jump there. For an archived chapter, the slider stays within that copy.
+
 The reader's **⋯** menu offers bookmarks, notes, position history, focus mode and comparison on wide screens. Select a passage to highlight it. Use the dock's magnifying glass to find text across chapters and close Find to return to your place. Private reading keeps the work out of tabs, local visits, progress and reading statistics. Explicit online actions still use the signed-in account.
 
 ## Browse and customise

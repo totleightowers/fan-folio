@@ -2,7 +2,7 @@ import { $, $$, authorsOf } from './dom.js';
 import { esc, b, ib } from './illustrations.js';
 import { workspace as ws, list, persist, put, records } from './personal.js';
 import { api } from '../api.js';
-import { measuredProgress, occurrences } from '../core/workspace.js';
+import { readingScale, occurrences } from '../core/workspace.js';
 import { hashContent } from '../core/versions.js';
 
 function dayStamp(date = new Date()) {
@@ -44,9 +44,12 @@ function navigateRange(range) {
 export function createReader(host) {
   const { prefs, openPanel, line, openChapter, toast, refreshTabs, showing } = host;
   const html = document.documentElement,
+    slider = $('#ff-position'),
     side = $('#ff-sidebar'),
     finder = $('#ff-finder');
   let work = null,
+    scale = null,
+    archived = false,
     ch = 1,
     privateMode = false,
     temporary = false,
@@ -70,17 +73,29 @@ export function createReader(host) {
     Math.min(1, Math.max(0, scrollY / Math.max(1, document.documentElement.scrollHeight - innerHeight)));
   const notes = () => list('note').filter((n) => n.workId === String(work?.work_id));
   const isReading = () => work && showing() === 'reader';
-  function update() {
-    if (!isReading()) return;
-    const f = fraction(),
-      p = measuredProgress(work, ch, f);
-    $('#ff-place').textContent = p.pct + '%' + (!work.complete ? ' published' : '');
-    $('#ff-time').textContent = p.chapterLeft
+  function showPosition(chapter, f, preview = false) {
+    const p = scale.measure(chapter, f);
+    const label = p.pct + '%' + (!archived && !work.complete ? ' published' : '');
+    $('#ff-place').textContent = label;
+    slider.setAttribute('aria-valuetext', label + ', chapter ' + chapter);
+    const time = $('#ff-time');
+    if (preview) {
+      // Keep the track under the finger when the time estimate changes width.
+      if (!time.style.width && time.offsetWidth) time.style.width = time.offsetWidth + 'px';
+      time.textContent = 'Chapter ' + chapter;
+      return;
+    }
+    time.style.width = '';
+    time.textContent = p.chapterLeft
       ? Math.ceil(p.chapterLeft / 240) + ' min · ' + p.left.toLocaleString() + ' words left'
       : '';
-    $('#ff-time').title = p.chapterLeft + ' words in chapter · ' + Math.ceil(p.left / 240) + ' min in work';
-    $('#ff-position').value = Math.round(f * 1000);
+    time.title = p.chapterLeft + ' words in chapter · ' + Math.ceil(p.left / 240) + ' min in work';
+    slider.value = p.ratio * 100;
+    $('#progress-bar').style.width = p.ratio * 100 + '%';
     if (!privateMode && !temporary && !origin && tab()) tab().pct = p.pct;
+  }
+  function update() {
+    if (isReading()) showPosition(ch, fraction());
   }
   function tick(force = false) {
     const now = Date.now();
@@ -227,6 +242,9 @@ export function createReader(host) {
     const token = ++readToken;
     work = w;
     ch = Number(n);
+    archived = !!opts.archived;
+    scale = readingScale(w, archived ? ch : null);
+    slider.setAttribute('aria-label', archived ? 'Position in archived chapter' : 'Reading position in work');
     temporary = !!opts.transient;
     privateMode = !!opts.privateMode;
     html.classList.toggle('ff-private', privateMode);
@@ -769,11 +787,37 @@ export function createReader(host) {
   $('#ff-query').onkeydown = (e) => {
     if (e.key === 'Enter') showMatch(matchIndex + 1);
   };
-  $('#ff-position').oninput = (e) => {
-    window.scrollTo(
-      0,
-      Math.round((+e.target.value / 1000) * Math.max(0, document.documentElement.scrollHeight - innerHeight)),
-    );
+  // Let a drag preview the destination without turning pages or opening every
+  // chapter it passes. Only the final destination enters reading history.
+  slider.onpointerdown = (event) => event.stopPropagation();
+  slider.onpointercancel = update;
+  slider.onpointerup = () => {
+    // Returning to the exact starting value can end a drag without a change event.
+    requestAnimationFrame(() => {
+      if (slider.matches(':active')) return;
+      if ($('#ff-time').style.width) update();
+    });
+  };
+  slider.oninput = () => {
+    if (!isReading()) return;
+    const target = scale.locate(slider.valueAsNumber / 100);
+    showPosition(target.chapter, target.fraction, true);
+  };
+  slider.onchange = () => {
+    if (!isReading()) return;
+    const target = scale.locate(slider.valueAsNumber / 100);
+    lastScroll = performance.now();
+    if (target.chapter === ch) {
+      window.scrollTo(0, target.fraction * Math.max(0, html.scrollHeight - innerHeight));
+      update();
+      return;
+    }
+    openChapter(work.work_id, target.chapter, {
+      restore: { fraction: target.fraction },
+      privateMode,
+      transient: temporary || !!origin,
+      find: !!origin,
+    });
   };
   $('#ff-reader-actions').innerHTML =
     ib('find', 'search', 'Find') + ib('mark', 'Highlights', 'Highlight') + ib('focus', 'focus', 'Focus');

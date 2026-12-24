@@ -73,19 +73,41 @@ export function occurrences(text, query) {
   return Array.from(text.matchAll(pattern), (m) => m.index);
 }
 
-export function measuredProgress(work, chapter, fraction) {
-  const list = work.chapters || [],
-    published = Math.max(work.chapter_count || 0, list.length, 1);
-  const sum = (items) => items.reduce((n, c) => n + Number(c.words || 0), 0);
-  const here = Number(list.find((c) => c.number === chapter)?.words) || Number(work.words) / published || 0;
-  const complete = list.length === published && list.every((c) => c.words > 0);
-  const total = complete ? sum(list) : Number(work.words) || 0;
-  const ratio = complete
-    ? (sum(list.filter((c) => c.number < chapter)) + fraction * here) / total
-    : (chapter - 1 + fraction) / published;
+// Both directions use the same published chapters. When any length is unknown,
+// give every chapter an equal share. An archived copy contains just one chapter.
+export function readingScale(work, archivedChapter = null) {
+  const words = new Map((work.chapters || []).map((c) => [Number(c.number), Number(c.words)]));
+  const first = archivedChapter ?? 1;
+  const count = archivedChapter ? 1 : Math.max(Number(work.chapter_count) || 0, words.size, 1);
+  const lengths = Array.from({ length: count }, (_, i) => words.get(first + i) || 0);
+  const weighted = lengths.every((n) => n > 0);
+  const starts = [0];
+  for (const n of lengths) starts.push(starts.at(-1) + (weighted ? n : 1));
+  const size = starts[count];
+  const total = weighted ? size : archivedChapter ? 0 : Number(work.words) || 0;
+  const clamp = (n) => Math.max(0, Math.min(1, n));
+
   return {
-    pct: Math.min(100, Math.round(ratio * 100)),
-    chapterLeft: Math.round(here * (1 - fraction)),
-    left: Math.max(0, Math.round(total * (1 - ratio))),
+    measure(chapter, fraction) {
+      const i = Math.max(0, Math.min(count - 1, chapter - first));
+      const here = lengths[i] || total / count;
+      const ratio = (starts[i] + clamp(fraction) * (starts[i + 1] - starts[i])) / size;
+      return {
+        ratio,
+        pct: Math.round(ratio * 100),
+        chapterLeft: Math.round(here * (1 - clamp(fraction))),
+        left: Math.round(total * (1 - ratio)),
+      };
+    },
+    locate(ratio) {
+      // A chapter boundary belongs to the beginning of the next chapter.
+      const at = clamp(ratio);
+      let i = 0;
+      while (i < count - 1 && starts[i + 1] / size <= at) i++;
+      return {
+        chapter: first + i,
+        fraction: clamp((at * size - starts[i]) / (starts[i + 1] - starts[i])),
+      };
+    },
   };
 }

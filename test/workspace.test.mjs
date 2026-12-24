@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
-import { Workspace, measuredProgress, occurrences } from '../app/core/workspace.js';
+import { Workspace, readingScale, occurrences } from '../app/core/workspace.js';
 import { FOLIO_SCHEMA, MERGE_PERSONAL } from '../app/core/store/folio.js';
 
 test('tabs reopen in order and retain one position history per work', () => {
@@ -37,9 +37,43 @@ test('progress uses actual published chapter lengths and matches are literal', (
     ],
     chapter_count: 2,
   };
-  assert.deepEqual(measuredProgress(work, 2, 1 / 3), { pct: 50, chapterLeft: 600, left: 600 });
+  assert.deepEqual(readingScale(work).measure(2, 1 / 3), {
+    ratio: 0.5,
+    pct: 50,
+    chapterLeft: 600,
+    left: 600,
+  });
   assert.deepEqual(occurrences('One? two. ONE?', 'one?'), [0, 10]);
   assert.deepEqual(occurrences('one', ''), []);
+});
+
+test('the final chapter starts near 93% of this work, in both directions', () => {
+  const lengths = [3421, 7367, 7112, 7179, 9859, 8868, 13729, 14016, 11718, 12520, 7448];
+  const scale = readingScale({ chapters: lengths.map((words, i) => ({ number: i + 1, words })) });
+  const p = scale.measure(11, 66 / 7448);
+  assert.equal(p.pct, 93);
+  assert.equal(p.left, 7382);
+  assert.ok(Math.abs(p.ratio - 0.928495) < 0.000001);
+  for (let chapter = 1; chapter <= 11; chapter++) {
+    for (const fraction of [0, 0.05, 0.5, 0.99]) {
+      const target = scale.locate(scale.measure(chapter, fraction).ratio);
+      assert.equal(target.chapter, chapter);
+      assert.ok(Math.abs(target.fraction - fraction) < 1e-10);
+    }
+  }
+  assert.deepEqual(scale.locate(1), { chapter: 11, fraction: 1 });
+});
+
+test('incomplete lengths use published chapters, and archived copies stay in one chapter', () => {
+  const work = { complete: false, words: 6000, chapter_count: 3, chapters: [{ number: 2, words: 1200 }] };
+  const scale = readingScale(work);
+  assert.deepEqual(scale.locate(0.5), { chapter: 2, fraction: 0.5 });
+  assert.equal(scale.measure(2, 0.5).left, 3000);
+  assert.deepEqual(scale.locate(2 / 3), { chapter: 3, fraction: 0 });
+  const archived = readingScale(work, 2);
+  assert.deepEqual(archived.locate(0.75), { chapter: 2, fraction: 0.75 });
+  assert.equal(archived.measure(2, 0.75).pct, 75);
+  assert.deepEqual(readingScale({}).locate(1), { chapter: 1, fraction: 1 });
 });
 
 test('a personal transfer is repeatable and preserves newer edits, deletions and local text', () => {

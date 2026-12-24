@@ -2420,7 +2420,7 @@ async function openVersion(workId, versionId) {
   $('#workskin-css').textContent = v.css || '';
   $('#workskin').innerHTML = `<div class="userstuff">${v.html}</div>`;
   chapterLoading = false;
-  folio.reader.entered(work, v.number, { transient: true });
+  folio.reader.entered(work, v.number, { transient: true, archived: true });
   $('#endnotes').hidden = true;
 
   const banner = $('#archive-banner');
@@ -6433,8 +6433,12 @@ async function openChapter(workId, number, { transient = false, visitId = null,
      screen — after this line, undoing it. Scroll anchoring is turned off for
      the reader, and the position is set again on the next frame, once the new
      chapter has actually been laid out. */
-  const offset = restore?.y ?? openingOffset(positions, workId, number, { transient });
-  const place = restore?.block ?? openingAnchor(positions, workId, number, { transient });
+  // A slider destination supersedes any saved paragraph in the target chapter.
+  // Its pixel offset depends on the rendered height, including late font changes.
+  const seeking = restore?.fraction != null;
+  const seekOffset = () => Math.round(restore.fraction * Math.max(0, document.documentElement.scrollHeight - innerHeight));
+  const offset = seeking ? seekOffset() : restore?.y ?? openingOffset(positions, workId, number, { transient });
+  const place = seeking ? null : restore?.block ?? openingAnchor(positions, workId, number, { transient });
   readerOpenedAt = offset;
   showChrome();
   window.scrollTo(0, offset);
@@ -6443,7 +6447,7 @@ async function openChapter(workId, number, { transient = false, visitId = null,
      fonts have arrived, since a late font moves every line below it. */
   const settle = () => {
     if (current.workId !== workId || current.chapter !== number || $('#reader').hidden) return;
-    if (place) returnToAnchor(place); else window.scrollTo(0, offset);
+    if (place) returnToAnchor(place); else window.scrollTo(0, seeking ? seekOffset() : offset);
     readerOpenedAt = Math.round(window.scrollY);
     showChrome();
     updateProgress();
@@ -6454,7 +6458,7 @@ async function openChapter(workId, number, { transient = false, visitId = null,
     const settledAt = Math.round(window.scrollY);
     document.fonts?.ready.then(() => {
       // only if the reader has not moved in the meantime
-      if (place && Math.abs(window.scrollY - settledAt) < 2) settle();
+      if ((place || seeking) && Math.abs(window.scrollY - settledAt) < 2) settle();
     });
   });
   updateProgress();
@@ -6619,10 +6623,6 @@ $('#chappos').onclick = () => currentWork && showChapterDrawer(current.workId, c
 
 function updateProgress() {
   folio.reader.update();
-  const doc = document.documentElement;
-  const height = doc.scrollHeight - window.innerHeight;
-  const pct = height > 0 ? Math.min(100, (window.scrollY / height) * 100) : 0;
-  $('#progress-bar').style.width = `${pct}%`;
 }
 
 /**
