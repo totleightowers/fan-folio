@@ -7,6 +7,12 @@
 3. On the first screen, choose **Import your library** and pick the backup. Leave v3 installed. The preview has separate storage, settings and sign-in. The first preview import pauses copied jobs and disables automatic downloads.
 4. Back up Preview separately before removing it. Changes in Preview do not sync back to v3. Choose a different backup filename to keep both copies.
 
+### Importing a large backup
+
+Update Preview in place. If the library already opens, you do not need to import it again. On the welcome screen choose **Import your library** and keep Preview open while it works. Leave enough free space for the backup copy plus database updates.
+
+The import screen shows elapsed time and bytes copied. A percentage appears when the file provider reports a size. Checking, preparing and opening the database are separate stages after copying reaches 100%. These stages can take several minutes. A failed import leaves a message on screen. After an interrupted first copy, reopen Preview and select the same original backup to start again.
+
 ## Read several works
 
 Tap a saved title to read or reuse its tab. Tap **Details** to see the summary first. To keep browsing, open the work’s **⋯** menu and choose **Open in background**. Tap the numbered button for open works, pinning, reordering, closing and reopening. On tablets, use the tab strip or the reading sidebar. The default startup setting reopens the last active reader if you left the app while reading.

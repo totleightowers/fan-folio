@@ -106,7 +106,7 @@ public class FolioRuntime {
   Context viewContext;
   WeakReference<MainActivity> activity=new WeakReference<>(null);
   final Root root=new Root(); final Web web=new Web();
-  Object signInView; boolean loaded, ready; int delivered, closed;
+  Object signInView; boolean loaded, opening, ready; int delivered, closed;
   final AtomicReference<String> pendingCommand=new AtomicReference<>();
   static final String ORIGIN="https://test";
   FolioRuntime(Context app){creates++; application=app; viewContext=new Context(app);}

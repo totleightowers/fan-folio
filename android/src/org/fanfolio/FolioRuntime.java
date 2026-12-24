@@ -68,6 +68,13 @@ public class FolioRuntime extends android.content.ContextWrapper {
     private WebView signInView;
     private FrameLayout root;
     private volatile SQLiteDatabase db;
+    private final java.util.concurrent.ExecutorService libraryWorker =
+        java.util.concurrent.Executors.newSingleThreadExecutor();
+    // Only the main thread touches the overlay or the WebView. A picker can
+    // return to a newly created process while its library is still opening.
+    private LibraryProgress progress;
+    private boolean opening, waitingForPage;
+    private Runnable pendingDocument;
     private final Object imageLock = new Object();
     private String imageUserAgent;
     private final ArchiveHttp archiveHttp = new ArchiveHttp(new ArchiveHttp.Cookies() {
@@ -173,11 +180,11 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
         root.addView(web, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
-        openDatabase();
+        openOnStart();
     }
 
     private void load() {
-        if (loaded) return;
+        if (loaded || opening) return;
         loaded = true;
         web.loadUrl(ORIGIN + "/index.html");
     }
@@ -351,17 +358,114 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
     private File databaseFile() { return new File(getFilesDir(), "archive.db"); }
 
-    private void openDatabase() {
-        File f = databaseFile();
-        if (!f.exists()) return;                 // the page offers an import instead
-        try {
-            db = SQLiteDatabase.openDatabase(f.getPath(), null,
-                    SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS);
-            migrate();
-            discardImagePlaceholders();
-        } catch (Exception e) {
-            db = null;
+    private File stagedFile() { return new File(getFilesDir(), "incoming.db"); }
+
+    private void showProgress(String title, String detail) {
+        progress = new LibraryProgress(viewContext);
+        progress.stage(title, detail);
+        root.addView(progress, new FrameLayout.LayoutParams(-1, -1));
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS);
+        progress.requestFocus();
+    }
+
+    // The panel outlives the Activity, like the WebView it covers.
+    private void hideProgress() {
+        if (progress == null) return;
+        waitingForPage = false;
+        ui.removeCallbacks(pageTimeout);
+        progress.finish();
+        root.removeView(progress);
+        progress = null;
+        web.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_AUTO);
+        if (pendingDocument != null) {
+            Runnable next = pendingDocument;
+            pendingDocument = null;
+            next.run();
         }
+    }
+
+    boolean libraryBack() { return progress != null && progress.back(); }
+
+    private void stage(String title, String detail) {
+        ui.post(new Runnable() { @Override public void run() { if (progress != null) progress.stage(title, detail); }});
+    }
+
+    private final LibraryTransfer.Progress copyProgress = new LibraryTransfer.Progress() {
+        @Override public void update(long bytes, long total) {
+            ui.post(new Runnable() { @Override public void run() {
+                if (progress != null) progress.copying(bytes, total);
+            }});
+        }
+    };
+    private final Runnable dismissProgress = new Runnable() {
+        @Override public void run() { hideProgress(); }
+    };
+    private final Runnable clearStaging = new Runnable() {
+        @Override public void run() {
+            try { SQLiteDatabase.deleteDatabase(stagedFile()); }
+            catch (RuntimeException e) { DownloadDiagnostics.failure("library_cleanup_failed", e); }
+        }
+    };
+
+    private void waitForPage() {
+        ui.removeCallbacks(pageTimeout);
+        progress.stage("Opening your library", "Preparing your shelves…");
+        waitingForPage = true;
+        ui.postDelayed(pageTimeout, 120_000);
+    }
+
+    // A renderer failure must not trap the reader behind the loading screen.
+    private final Runnable pageTimeout = new Runnable() {
+        @Override public void run() {
+            if (!waitingForPage || progress == null) return;
+            waitingForPage = false;
+            progress.failed("Library is taking longer than expected",
+                "Your database is open. Close this message to check the library.", dismissProgress);
+        }
+    };
+
+    private void openOnStart() {
+        // An interrupted copy is disposable. Never remove archive.db on startup.
+        libraryWorker.execute(clearStaging);
+        if (!databaseFile().exists()) return;
+        opening = true;
+        showProgress("Opening your library", "Checking the saved library…");
+        libraryWorker.execute(new Runnable() { @Override public void run() {
+            openDatabase();
+            ui.post(new Runnable() { @Override public void run() {
+                opening = false;
+                if (db != null) waitForPage();
+                else progress.failed("Could not open your library",
+                    "Your library file is still here. Check free storage and reopen Fan Folio before importing anything else.",
+                    dismissProgress);
+                load();
+            }});
+        }});
+    }
+
+    private void openDatabase() {
+        SQLiteDatabase opened = null;
+        try {
+            opened = openLibraryFile();
+            migrate(opened);
+            discardImagePlaceholders(opened);
+            db = opened;
+        } catch (Exception e) {
+            if (opened != null) opened.close();
+            DownloadDiagnostics.failure("library_open_failed", e);
+        }
+    }
+
+    private SQLiteDatabase openLibraryFile() {
+        // Android's default corruption handler can delete the file. Preserve it
+        // for recovery instead, even when the OS cannot open it.
+        return SQLiteDatabase.openDatabase(databaseFile().getPath(), null,
+            SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS,
+            new android.database.DatabaseErrorHandler() {
+                @Override public void onCorruption(SQLiteDatabase broken) {
+                    DownloadDiagnostics.event("library_corruption");
+                }
+            });
     }
 
     /**
@@ -450,8 +554,6 @@ public class FolioRuntime extends android.content.ContextWrapper {
      * on every open. Anything that ever needs more than this should be a
      * versioned migration rather than an addition here.
      */
-    private void migrate() { migrate(db); }
-
     private void migrate(SQLiteDatabase db) {
         migrateTable(db, "works", WORKS_COLUMNS);
         migrateTable(db, "reading", READING_COLUMNS);
@@ -998,7 +1100,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         return null;
     }
 
-    private void discardImagePlaceholders() {
+    private void discardImagePlaceholders(SQLiteDatabase db) {
         if (db != null) db.delete("images", "sha256 IN (?, ?)",
             new String[]{ ImageFetcher.REGION_IMAGE, ImageFetcher.REMOVED_IMAGE });
     }
@@ -1307,6 +1409,12 @@ public class FolioRuntime extends android.content.ContextWrapper {
             String result = archiveRequests.take(id);
             if (!result.isEmpty()) DownloadDiagnostics.event("native_archive_delivered", "transportRequest", id);
             return result;
+        }
+
+        @JavascriptInterface
+        public void libraryPainted() {
+            mustBeOurPage();
+            ui.post(new Runnable() { @Override public void run() { if (waitingForPage) hideProgress(); }});
         }
 
         /** Sent only after saved queues are restored, including on a service-only start. */
@@ -2792,8 +2900,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (new File(databaseFile().getPath() + "-wal").length() > 0) throw new IOException("Concurrent write");
                 try (InputStream in = new java.io.FileInputStream(databaseFile());
                      OutputStream out = getContentResolver().openOutputStream(target, "wt")) {
-                    byte[] buf = new byte[65536];
-                    for (int read; (read = in.read(buf)) > 0;) out.write(buf, 0, read);
+                    stage("Backing up your library", "Preparing the file…");
+                    LibraryTransfer.copy(in, out, databaseFile().length(), -1, copyProgress);
                 }
                 db.setTransactionSuccessful();
             } finally { db.endTransaction(); }
@@ -2801,7 +2909,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         } catch (Exception e) { ok = false; }
         final String js = ok ? "window.__backupDone && window.__backupDone()"
                              : "window.__backupFailed && window.__backupFailed()";
-        runOnUiThread(new Runnable() { @Override public void run() { toPage(js); } });
+        runOnUiThread(new Runnable() { @Override public void run() { hideProgress(); toPage(js); }});
     }
 
     void onActivityResult(int request, int result, Intent data) {
@@ -2830,9 +2938,67 @@ public class FolioRuntime extends android.content.ContextWrapper {
         if (request == PICK_EPUBS) { tookEpubs(data); return; }
 
         if (data.getData() == null) return;
-        if (request == SAVE_DATABASE) { saveDatabaseTo(data.getData()); return; }
-        if (request != PICK_DATABASE && request != PICK_PERSONAL) return;
-        importFrom(data.getData(), request == PICK_PERSONAL);
+        if (request != SAVE_DATABASE && request != PICK_DATABASE && request != PICK_PERSONAL) return;
+        Uri document = data.getData();
+        if (opening || waitingForPage) {
+            pendingDocument = new Runnable() {
+                @Override public void run() { startTransfer(request, document); }
+            };
+        } else startTransfer(request, document);
+    }
+
+    private void startTransfer(int request, Uri document) {
+        if (progress != null) return;
+        if (request == SAVE_DATABASE) {
+            showProgress("Backing up your library", "Saving recent changes…");
+            libraryWorker.execute(new Runnable() { @Override public void run() { saveDatabaseTo(document); }});
+            return;
+        }
+        showProgress("Importing your library", "Checking the backup and available storage…");
+        libraryWorker.execute(new Runnable() { @Override public void run() {
+            try {
+                importFrom(document, request == PICK_PERSONAL);
+                DownloadDiagnostics.event("library_import_done");
+                ui.post(new Runnable() { @Override public void run() {
+                    waitForPage();
+                    ready = false;
+                    if (loaded) web.reload(); else load();
+                }});
+            } catch (Exception e) {
+                DownloadDiagnostics.failure("library_import_failed", e);
+                String message = importFailure(e);
+                ui.post(new Runnable() { @Override public void run() {
+                    progress.failed("Import stopped", message, dismissProgress);
+                }});
+            } finally {
+                // Also clears any SQLite journal belonging to this copy.
+                clearStaging.run();
+            }
+        }});
+    }
+
+    private long documentSize(Uri source) {
+        String size = android.provider.OpenableColumns.SIZE;
+        try (Cursor c = getContentResolver().query(source, new String[]{size}, null, null, null)) {
+            if (c != null && c.moveToFirst() && !c.isNull(0)) return c.getLong(0);
+        } catch (Exception ignored) { /* Some providers expose only a stream. */ }
+        return -1;
+    }
+
+    private static class ImportFailure extends IOException {
+        ImportFailure(String message) { super(message); }
+    }
+
+    private String importFailure(Exception e) {
+        if (e instanceof LibraryTransfer.NoSpace || e instanceof ImportFailure) return e.getMessage();
+        if (e instanceof java.io.EOFException)
+            return "The file ended before the copy finished. Check the backup and try again.";
+        if (e instanceof android.database.sqlite.SQLiteFullException
+                || (e.getMessage() != null && e.getMessage().contains("ENOSPC")))
+            return "There is not enough free space. Free up space and try the import again.";
+        if (e instanceof SecurityException || e instanceof IOException)
+            return "The backup could not be copied. Save it on this device and choose the file again.";
+        return "The database could not be checked or merged. Your original backup is unchanged. Try a fresh Fan Folio backup.";
     }
 
     private void diagnosticsResult(final int result) {
@@ -2896,91 +3062,96 @@ public class FolioRuntime extends android.content.ContextWrapper {
      * statements the tests exercise, inside a transaction: a merge that cannot
      * finish leaves the library exactly as it was.
      */
-    private void importFrom(Uri source, boolean personal) {
-        File staged = new File(getFilesDir(), "incoming.db");
+    private void importFrom(Uri source, boolean personal) throws IOException {
+        boolean first = db == null;
+        if (first && databaseFile().exists())
+            throw new ImportFailure("The existing library could not be opened. It has not been replaced.");
+        if (personal && first) throw new ImportFailure("Import the library before transferring reading data.");
+
+        File staged = stagedFile();
+        SQLiteDatabase.deleteDatabase(staged);
+        long size = documentSize(source);
+        DownloadDiagnostics.event("library_import_copy", "size", size, "first", first, "personal", personal);
+        stage("Copying your backup", "Reading the selected file…");
         try (InputStream in = getContentResolver().openInputStream(source);
-             OutputStream out = new FileOutputStream(staged)) {
-            byte[] buf = new byte[1 << 16];
-            int read;
-            while ((read = in.read(buf)) > 0) out.write(buf, 0, read);
-        } catch (Exception e) {
-            staged.delete();
-            toPage("window.__importFailed && window.__importFailed('could not read that file')");
-            return;
+             FileOutputStream out = new FileOutputStream(staged)) {
+            LibraryTransfer.copy(in, out, size, getFilesDir().getUsableSpace(), copyProgress);
+            out.getFD().sync();
         }
 
-        boolean first = db == null || !databaseFile().exists();
-        if (personal && first) {
-            staged.delete();
-            toPage("window.__importFailed('Import the library before transferring reading data.')");
-            return;
-        }
-        // Validate the staged copy before adopting it, including first import.
+        stage("Checking your backup", "Verifying the database. This can take several minutes for a large library.");
+        DownloadDiagnostics.event("library_import_check", "bytes", staged.length());
         try (SQLiteDatabase check = SQLiteDatabase.openDatabase(staged.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            try (android.database.Cursor c = check.rawQuery("PRAGMA quick_check(1)", null)) {
-                if (!c.moveToFirst() || !"ok".equals(c.getString(0))) throw new IOException("Corrupt backup");
+            try (Cursor c = check.rawQuery("PRAGMA quick_check(1)", null)) {
+                if (!c.moveToFirst() || !"ok".equals(c.getString(0)))
+                    throw new ImportFailure("This backup did not pass the database check. Try a new backup.");
             }
             for (String table : new String[]{"works","chapters","tags","reading"}) {
-                try (android.database.Cursor c = check.rawQuery("SELECT work_id FROM " + table + " LIMIT 1", null)) { c.moveToFirst(); }
+                try (Cursor c = check.rawQuery("SELECT work_id FROM " + table + " LIMIT 1", null)) { c.moveToFirst(); }
             }
+            stage("Preparing your library", "Updating the backup copy for this version…");
             migrate(check);
+            if (first) discardImagePlaceholders(check);
             if (first && getPackageName().equals("org.fanfolio.v6preview")) {
                 check.execSQL("INSERT OR REPLACE INTO meta(key,value) VALUES ('folio.import-hold','1')");
                 check.execSQL("DELETE FROM meta WHERE key='auto-download-known'");
             }
-        } catch (Exception e) {
-            staged.delete();
-            toPage("window.__importFailed && window.__importFailed('This file is not a readable Fan Folio backup.')");
-            return;
+            // The first installation moves only the main file. Never strand
+            // schema or preview safety changes in the staging file's WAL.
+            try (Cursor c = check.rawQuery("PRAGMA wal_checkpoint(TRUNCATE)", null)) {
+                if (!c.moveToFirst() || c.getInt(0) != 0)
+                    throw new ImportFailure("Could not finish saving the backup copy. Please retry.");
+            }
         }
         if (first) {
-            if (!staged.renameTo(databaseFile())) {
-                toPage("window.__importFailed && window.__importFailed('Could not install the backup copy.')");
-                return;
+            stage("Opening your library", "Finishing the local copy…");
+            File target = databaseFile();
+            if (target.exists() || !staged.renameTo(target))
+                throw new ImportFailure("Could not install the backup copy. Your original file is unchanged.");
+            // Migration and image cleanup already ran against this exact file.
+            try {
+                db = openLibraryFile();
+            } catch (RuntimeException e) {
+                // Only this new, uncommitted copy can be removed here.
+                SQLiteDatabase.deleteDatabase(target);
+                DownloadDiagnostics.failure("library_import_open_failed", e);
+                throw new ImportFailure("The imported copy could not be opened. Try importing the backup again.");
             }
-            openDatabase();
-            web.reload();
             return;
         }
 
+        String[] steps = readAsset("web/merge.sql").split("\n;;\n");
+        if (personal) {
+            // A preview may be based on an older snapshot. Never replace stable text, queue or account.
+            steps = new String[]{readAsset("web/personal.sql"),
+                "INSERT OR IGNORE INTO reading_visits (id,work_id,started_at) SELECT v.id,v.work_id,v.started_at FROM incoming.reading_visits v JOIN works w ON w.work_id=v.work_id",
+                "INSERT OR REPLACE INTO reading(work_id,chapter,offset,chapters_read,completed_before,opened_at,updated_at,marked_later,chapter_count,imported_from) " +
+                "SELECT i.work_id,i.chapter,i.offset,i.chapters_read,max(coalesce(i.completed_before,0),coalesce(r.completed_before,0)),coalesce(i.opened_at,r.opened_at),i.updated_at,coalesce(r.marked_later,i.marked_later),w.chapter_count,coalesce(r.imported_from,i.imported_from) " +
+                "FROM incoming.reading i JOIN works w ON i.work_id=w.work_id LEFT JOIN reading r ON i.work_id=r.work_id " +
+                "WHERE r.work_id IS NULL OR datetime(i.updated_at)>coalesce(datetime(r.updated_at),'')"};
+        }
+        stage(personal ? "Transferring reading data" : "Merging libraries",
+            "Your existing library will stay intact if the merge cannot finish.");
+        db.execSQL("ATTACH DATABASE '" + staged.getPath().replace("'", "''") + "' AS incoming");
         try {
-            /* An older export may predate columns this one has, and the merge
-               names them. Bringing the incoming copy up to the same shape first
-               is cheaper than discovering it halfway through. */
-
-
-            String[] steps = readAsset("web/merge.sql").split("\n;;\n");
-            if (personal) {
-                // A preview may be based on an older snapshot. Never replace stable text, queue or account.
-                steps = new String[]{readAsset("web/personal.sql"),
-                    "INSERT OR IGNORE INTO reading_visits (id,work_id,started_at) SELECT v.id,v.work_id,v.started_at FROM incoming.reading_visits v JOIN works w ON w.work_id=v.work_id",
-                    "INSERT OR REPLACE INTO reading(work_id,chapter,offset,chapters_read,completed_before,opened_at,updated_at,marked_later,chapter_count,imported_from) " +
-                    "SELECT i.work_id,i.chapter,i.offset,i.chapters_read,max(coalesce(i.completed_before,0),coalesce(r.completed_before,0)),coalesce(i.opened_at,r.opened_at),i.updated_at,coalesce(r.marked_later,i.marked_later),w.chapter_count,coalesce(r.imported_from,i.imported_from) " +
-                    "FROM incoming.reading i JOIN works w ON i.work_id=w.work_id LEFT JOIN reading r ON i.work_id=r.work_id " +
-                    "WHERE r.work_id IS NULL OR datetime(i.updated_at)>coalesce(datetime(r.updated_at),'')"};
-            }
-            db.execSQL("ATTACH DATABASE '" + staged.getPath().replace("'", "''") + "' AS incoming");
             db.beginTransaction();
             try {
+                int done = 0;
                 for (String step : steps) {
                     String sql = step.trim();
-                    if (!sql.isEmpty()) db.execSQL(sql);
+                    if (!sql.isEmpty()) {
+                        stage(personal ? "Transferring reading data" : "Merging libraries",
+                            "Step " + (++done) + " of " + steps.length + " · Large steps can take several minutes.");
+                        db.execSQL(sql);
+                    }
                 }
+                if (!personal) discardImagePlaceholders(db);
                 db.setTransactionSuccessful();
-            } finally {
-                db.endTransaction();
-                try { db.execSQL("DETACH DATABASE incoming"); } catch (Exception ignored) {}
-            }
-        } catch (Exception e) {
-            staged.delete();
-            toPage("window.__importFailed && window.__importFailed('Could not merge that library. Your existing library has been kept.')");
-            return;
+            } finally { db.endTransaction(); }
+        } finally {
+            try { db.execSQL("DETACH DATABASE incoming"); } catch (Exception ignored) {}
         }
-
-        discardImagePlaceholders();
-        staged.delete();
-        web.reload();
     }
 
     private String readAsset(String path) throws IOException {

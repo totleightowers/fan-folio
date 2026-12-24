@@ -79,6 +79,7 @@ public class MainActivity extends Activity {
     /** Ask the page to go back; close the app only when it has nowhere left. */
     private void handleBack() {
         if (runtime == null) { finish(); return; }
+        if (runtime.libraryBack()) return;
         runtime.evaluate("(window.__onBack && window.__onBack()) ? 'held' : 'exit'",
             new android.webkit.ValueCallback<String>() {
                 @Override public void onReceiveValue(String value) {

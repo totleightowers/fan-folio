@@ -2004,10 +2004,6 @@ $('#backup').onclick = () => {
    a browser means it was not allowed to look. */
 window.__noBrowser = () => toast('No browser available to open the archive');
 
-/* A merge that could not finish leaves the library as it was, so this is a
-   report rather than a warning about damage. */
-window.__importFailed = (why) => toast(`That library could not be merged: ${why}`);
-
 window.__backupDone = () => {
   save('archive.backup', { at: Date.now() });
   $('#backup').classList.remove('is-busy');
@@ -7458,4 +7454,8 @@ const folio = createFolio({
   },
 });
 
-start().catch(e => { console.error(e); toast(e.message); });
+start().catch(e => { console.error(e); toast(e.message); }).finally(() => {
+  // Keep the Android progress screen visible until the page has drawn its
+  // first frame, including the first open after an import.
+  requestAnimationFrame(() => requestAnimationFrame(() => window.ArchiveNative?.libraryPainted?.()));
+});
