@@ -125,8 +125,33 @@ test('the shell runs the handed-over query through the same checks, off the UI t
   const at = java.indexOf('public void queryAsync(');
   const body = java.slice(at, java.indexOf('public String takeQuery(', at));
   assert.match(body, /mustBeOurPage\(\);/);
+  assert.match(body, /if \(pageTrusted && bridge == Bridge\.this\) toPage\("window\.__queryDone/,
+    'startup reads can return before the downloads worker is ready');
   assert.match(body, /queryThread\.execute\(/);
   assert.match(body, /answer = query\(sql, argsJson\);/, 'the read-only checks live in query() and are not restated');
   assert.match(body, /QUERY_ID\.matcher\(id\)\.matches\(\)/, 'the id is written into a script, so its shape is fixed');
   assert.match(java, /QUERY_ID = java\.util\.regex\.Pattern\.compile\("q\[0-9\]\{1,12\}"\)/);
+});
+
+test('startup, settings and reading only request the rows each screen needs', async () => {
+  const sql = library();
+  const calls = [];
+  const routes = createAsyncReadRoutes(async (q, a) => { calls.push(q); return sql(q, a); });
+  const full = await routes.read('/api/home');
+  calls.length = 0;
+  const home = await routes.read('/api/home?part=shelves');
+  assert.deepEqual(home.stats, full.stats);
+  assert.deepEqual(home.shelves.map(s => [s.key, s.total]), full.shelves.map(s => [s.key, s.total]));
+  assert.equal(home.browse, undefined);
+  assert.ok(calls.length <= 6);
+  assert.ok(!calls.some(q => q.includes('GROUP BY t.name')));
+  assert.deepEqual(await routes.read('/api/browse'), full.browse);
+  calls.length = 0;
+  assert.deepEqual(await routes.read('/api/home?part=stats'), { stats: full.stats });
+  assert.equal(calls.length, 1);
+  calls.length = 0;
+  await routes.read('/api/works/1');
+  await routes.read('/api/works/1/chapters/1');
+  assert.equal(calls.length, 4);
+  assert.ok(!calls.some(q => q.includes('FROM images')));
 });

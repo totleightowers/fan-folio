@@ -1621,7 +1621,9 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (queryAnswers.size() > 64) queryAnswers.clear();
                 queryAnswers.put(id, answer);
                 runOnUiThread(new Runnable() { @Override public void run() {
-                    if (ready && bridge == Bridge.this) toPage("window.__queryDone && window.__queryDone(\"" + id + "\")");
+                    // Home reads start before downloadsReady. Do not lose early answers
+                    // and force a six-second timeout followed by a synchronous retry.
+                    if (pageTrusted && bridge == Bridge.this) toPage("window.__queryDone && window.__queryDone(\"" + id + "\")");
                 }});
             }});
         }

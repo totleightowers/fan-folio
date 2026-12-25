@@ -166,8 +166,7 @@ export function createReader(host) {
   addEventListener(
     'scroll',
     () => {
-      if (!isReading()) return;
-      update();
+      if (!isReading() || !activity) return;
       const f = fraction(),
         delta = f - previousFraction;
       if (
@@ -264,8 +263,8 @@ export function createReader(host) {
     $('#ff-selection').hidden = true;
     lastScroll = performance.now();
     refreshTabs();
-    update();
     paintSide();
+    if (archived) update();
     highlight('ff-hit', []);
     highlight('ff-note', []);
     if (token === readToken) paintNotes();
@@ -446,15 +445,16 @@ export function createReader(host) {
   }
   function paintNotes() {
     if (!work) return;
-    const map = textMap();
+    const here = privateMode ? [] : notes().filter((n) => n.ch === ch && n.text);
+    const map = here.length ? textMap() : null;
     for (const colour of ['Gold', 'Mint', 'Rose']) {
       const ranges = [];
-      if (!privateMode)
-        for (const n of notes().filter((n) => n.ch === ch && (n.colour || 'Gold') === colour)) {
-          const index =
-            map.text.slice(n.start, n.start + n.text.length) === n.text ? n.start : map.text.indexOf(n.text);
-          if (index >= 0) ranges.push(map.range(index, index + n.text.length));
-        }
+      for (const n of here) {
+        if ((n.colour || 'Gold') !== colour) continue;
+        const index =
+          map.text.slice(n.start, n.start + n.text.length) === n.text ? n.start : map.text.indexOf(n.text);
+        if (index >= 0) ranges.push(map.range(index, index + n.text.length));
+      }
       highlight('ff-' + colour, ranges);
     }
   }

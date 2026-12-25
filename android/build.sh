@@ -62,8 +62,6 @@ if $PREVIEW; then
   cp -R res build/res
   RES=build/res
   sed -i 's/>Fan Folio</>Fan Folio Preview</' "$RES/values/strings.xml"
-  sed -i 's/#202729/#21574c/' "$RES/values/ic_launcher_background.xml"
-  sed -i 's/#e79a80/#abebcd/g' "$RES/drawable/ic_launcher_foreground.xml"
 fi
 aapt2 compile --dir "$RES" -o build/compiled/res.zip
 

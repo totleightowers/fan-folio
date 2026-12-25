@@ -43,8 +43,7 @@ const ico = (n) =>
   '" stroke-linecap="round" stroke-linejoin="round"><path d="' +
   paths[n] +
   '"/></svg>';
-const logo =
-  '<svg class="logo" aria-hidden="true" viewBox="0 0 28 30"><path fill="var(--accent)" d="M2 3h6v21l-6 4zM11 3h16l-4 6H11z"/><path fill="#dc9477" d="M11 12h11l-4 6h-7z"/></svg>';
+const logo = '<img class="logo" alt="" width="30" height="30" src="/folio-mark.svg">';
 export const themes = {
   System: ['', '', ''],
   Paper: ['#f8f4e9', '#2d2922', '#86512f'],

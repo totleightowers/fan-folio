@@ -1488,8 +1488,8 @@ test('the front page hides what the library hides', () => {
      let Home and the Library disagree about what "reading" meant. */
   for (const path of ['../app/core/routes.js']) {
     const src = readFileSync(new URL(path, import.meta.url), 'utf8');
-    const fn = src.slice(src.indexOf('const shelf = (where, order'));
-    assert.match(fn.slice(0, 1400), /shown\(where\)/, `${path} hides them on the shelves`);
+    const fn = src.slice(src.indexOf('const shelf = (key, title, order'));
+    assert.match(fn.slice(0, 1400), /shown\(criteria\[key\]\)/, `${path} hides them on the shelves`);
     assert.match(src, /shown\('1=1'\)/, `${path} hides them in the counts`);
   }
   const query = readFileSync(new URL('../app/core/query.js', import.meta.url), 'utf8');
@@ -1574,21 +1574,12 @@ test('opening a chapter cannot finish it', () => {
 });
 
 test('both backends agree on what continue reading means', () => {
-  const shelfOf = (src_) => {
-    const at = src_.indexOf("key: 'reading', title: 'Continue reading'");
-    return src_.slice(at, src_.indexOf('},', at)).replace(/\s+/g, ' ');
-  };
-  const native = shelfOf(readFileSync(new URL('../app/core/routes.js', import.meta.url), 'utf8'));
-  // One definition now, so the dev server cannot hold a different one.
-  const server = native;
+  const routes = readFileSync(new URL('../app/core/routes.js', import.meta.url), 'utf8');
   assert.equal(readFileSync(new URL('../tools/serve.mjs', import.meta.url), 'utf8').includes('Continue reading'), false);
-  assert.match(native, /STATES\.reading/,
-    'the shelf asks the Library filter its question, rather than writing out its own');
-  assert.ok(!/opened_at IS NOT NULL/.test(native),
-    'a predicate spelled out here is one that can disagree with the one over there');
-  assert.match(native, /\$\{LOCAL_LAST_READ\} DESC/,
+  assert.match(routes, /reading: STATES\.reading,/,
+    'the shelf uses the Library reading state');
+  assert.match(routes, /shelf\('reading', 'Continue reading', \x60\$\{LOCAL_LAST_READ\} DESC/,
     'most recently opened first, whichever shelf it was opened from');
-  assert.equal(native, server, 'the two backends must not drift on this');
 });
 
 /*
@@ -1876,7 +1867,8 @@ test('resuming asks whether the work is here, not whether a row is', () => {
 test('the home screen is not built last', () => {
   const fn = js.slice(js.indexOf('async function start('));
   const body = fn.slice(0, fn.indexOf('\n}\n'));
-  const painted = body.indexOf('refresh(');
+  const painted = body.indexOf("const painted = show('home')");
+  assert.doesNotMatch(body, /refresh\(\{ force: true \}\)/, 'show already requests Home once');
   const chores = body.indexOf('resumeJobs(');
   assert.ok(painted > -1 && chores > -1);
   assert.ok(painted < chores,
@@ -2206,7 +2198,7 @@ test('a shelf card says what the work is about', () => {
 test('both backends fetch what the card needs', () => {
   for (const [name, path] of [['the shared routes', '../app/core/routes.js']]) {
     const src = readFileSync(new URL(path, import.meta.url), 'utf8');
-    const at = src.indexOf('const shelf = (where');
+    const at = src.indexOf('const shelf = (key');
     const query = src.slice(at, src.indexOf('FROM works w', at));
     assert.match(query, /w\.summary/, `${name} must select the summary the card shows`);
   }
@@ -2713,7 +2705,7 @@ test('a shelf says how much of it is not on it', () => {
 test('both backends count a shelf as well as filling it', () => {
   for (const path of ['../app/core/routes.js']) {
     const src = readFileSync(new URL(path, import.meta.url), 'utf8');
-    const fn = src.slice(src.indexOf('const shelf = (where, order'));
+    const fn = src.slice(src.indexOf('const shelf = (key, title, order'));
     assert.match(fn.slice(0, 1200), /total:/, `${path} returns the size of the shelf`);
   }
 });
@@ -3343,9 +3335,9 @@ test('and Home asks both questions', () => {
   const routes = readFileSync(new URL('../app/core/routes.js', import.meta.url), 'utf8');
 
   for (const [where, src] of [['the shared routes', routes]]) {
-    assert.match(src, /key: 'added'[\s\S]{0,400}COALESCE\(w\.fetched_at, w\.downloaded_at\)/,
+    assert.match(src, /shelf\('added', 'Recently added', 'COALESCE\(w\.fetched_at, w\.downloaded_at\)/,
       `${where} orders Recently added by when it arrived here`);
-    assert.match(src, /key: 'updated'[\s\S]{0,400}'w\.updated IS NOT NULL', 'w\.updated DESC'/,
+    assert.match(src, /updated: 'w\.updated IS NOT NULL'[\s\S]*shelf\('updated', 'Updated on the archive', 'w\.updated DESC'/,
       `${where} has a shelf for what the author changed lately`);
   }
 

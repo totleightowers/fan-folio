@@ -99,17 +99,47 @@ export function createReadRoutes(sql) {
      * Anything the server can answer, the bridge has to answer too — that is the
      * entire point of the seam.
      */
-    home: () => {
-      /*
-       * A shelf, and how much of it is not on it.
-       *
-       * Twelve works at most, with nothing anywhere saying so — twenty active
-       * works showed as twelve and the other eight looked lost rather than
-       * folded away. See all is the way to the rest, and it can only be trusted
-       * if the shelf admits there is a rest.
-       */
-      const shelf = (where, order, limit = 12) => ({
-        works: sql(`
+    // Keep the full /api/home response for existing clients. The app can draw
+    // shelves independently of the tag rankings further down the page.
+    browse: () => {
+      const top = (kind, limit) => sql(
+        `SELECT t.name, count(*) AS n FROM tags t
+         WHERE t.kind = ? AND t.work_id IN (SELECT w.work_id FROM works w WHERE ${shown('1=1')})
+         GROUP BY t.name ORDER BY n DESC, t.name LIMIT ${lim(limit, 12)}`,
+        [kind]);
+      return {
+        fandom: top('fandom', 14), relationship: top('relationship', 14),
+        character: top('character', 12), freeform: top('freeform', 14),
+        rating: sql(`SELECT rating AS name, count(*) AS n FROM works w
+                     WHERE rating IS NOT NULL AND rating <> '' AND ${shown('1=1')}
+                     GROUP BY rating ORDER BY n DESC`),
+      };
+    },
+
+    home: (part) => {
+      const criteria = {
+        reading: STATES.reading,
+        added: '1=1',
+        updated: 'w.updated IS NOT NULL',
+        long: `w.complete = 1 AND ${STATES.unread}`,
+        short: `w.complete = 1 AND w.words < 5000 AND ${STATES.unread}`,
+      };
+      // All counts share the same visibility and reading rules. Compute them
+      // in one scan, using exactly the predicates that fill each shelf.
+      const counts = Object.entries(criteria).map(([key, where]) =>
+        `count(CASE WHEN ${where} THEN 1 END) AS shelf_${key}`);
+      const totals = one(`SELECT count(*) AS works, COALESCE(sum(w.words),0) AS words,
+          COALESCE(sum(CASE WHEN ${COMPLETED} THEN w.words ELSE 0 END),0) AS wordsRead,
+          count(CASE WHEN ${COMPLETED} THEN 1 END) AS finished,
+          count(CASE WHEN r.marked_later = 1 THEN 1 END) AS later
+          ${part === 'stats' ? '' : ', ' + counts.join(', ')}
+        FROM works w LEFT JOIN reading r ON r.work_id = w.work_id WHERE ${shown('1=1')}`);
+      const { works, words, finished, wordsRead, later } = totals;
+      const stats = { works, words, finished, wordsRead, later };
+      if (part === 'stats') return { stats };
+      const shelf = (key, title, order) => ({
+        key, title, total: totals['shelf_' + key],
+        works: !totals['shelf_' + key] ? [] : sql(`
         SELECT w.work_id, w.title, w.authors, w.summary, w.words, w.chapter_count, w.complete, w.rating,
                w.rec, w.visits, ${FF_VISITS} AS ff_visits,
                r.chapter AS at_chapter, r.chapters_read, r.marked_later,
@@ -117,64 +147,17 @@ export function createReadRoutes(sql) {
                (SELECT name FROM tags t WHERE t.work_id = w.work_id AND t.kind = 'fandom' LIMIT 1) AS fandom,
                (SELECT name FROM tags t WHERE t.work_id = w.work_id AND t.kind = 'relationship' LIMIT 1) AS relationship
         FROM works w LEFT JOIN reading r ON r.work_id = w.work_id
-        WHERE ${shown(where)} ORDER BY ${order} LIMIT ${lim(limit, 12)}`),
-        total: sql(`SELECT count(*) AS n FROM works w LEFT JOIN reading r ON r.work_id = w.work_id
-                    WHERE ${shown(where)}`)[0].n,
+        WHERE ${shown(criteria[key])} ORDER BY ${order}
+        LIMIT ${part === 'shelves' && key !== 'reading' ? 5 : 12}`),
       });
-
-      const totals = sql('SELECT count(*) AS works, COALESCE(sum(words),0) AS words FROM works w '
-        + `WHERE ${shown('1=1')}`)[0];
-      const read = sql(`
-        SELECT COALESCE(sum(CASE WHEN ${COMPLETED} THEN w.words ELSE 0 END),0) AS words,
-               count(CASE WHEN ${COMPLETED} THEN 1 END) AS finished
-        FROM works w JOIN reading r ON r.work_id = w.work_id
-        WHERE ${shown('1=1')}`)[0];
-
-      const top = (kind, limit) => sql(
-        `SELECT t.name, count(*) AS n FROM tags t JOIN works w ON w.work_id = t.work_id
-         WHERE t.kind = ? AND ${shown('1=1')}
-         GROUP BY t.name ORDER BY n DESC LIMIT ${lim(limit, 12)}`,
-        [kind]);
-
-      return {
-        stats: {
-          works: totals.works, words: totals.words,
-          finished: read.finished, wordsRead: read.words,
-          later: sql(`SELECT count(*) AS n FROM reading r JOIN works w ON w.work_id = r.work_id WHERE ${shown('r.marked_later = 1')}`)[0].n,
-        },
-        shelves: [
-          { key: 'reading', title: 'Continue reading',
-            ...shelf(
-              /* The Library's Reading filter and nothing else — see STATES in
-                 core/query.js. These were two hand-written predicates that
-                 disagreed, so a work could sit on this shelf and then vanish
-                 when See all asked the same question in the other file's words. */
-              STATES.reading,
-              /* Most recently opened first, whichever shelf it was opened from. */
-              `${LOCAL_LAST_READ} DESC, w.work_id DESC`) },
-          { key: 'added', title: 'Recently added',
-            /* New to this library, whenever the work itself was written. A book
-               read off a file is new here today even if the export is a year
-               old, which is the whole reason these are two dates. */
-            ...shelf('1=1', 'COALESCE(w.fetched_at, w.downloaded_at) DESC') },
-          { key: 'updated', title: 'Updated on the archive',
-            /* And the other question: what has the author changed lately. A
-               work with no updated date has not been changed since it was
-               posted, so it has no business on a shelf about changes. */
-            ...shelf('w.updated IS NOT NULL', 'w.updated DESC') },
-          { key: 'long', title: 'Settle in',
-            ...shelf(`w.complete = 1 AND ${STATES.unread}`, 'w.words DESC') },
-          { key: 'short', title: 'One sitting',
-            ...shelf(`w.complete = 1 AND w.words < 5000 AND ${STATES.unread}`, 'RANDOM()') },
-        ].filter((sh) => sh.works.length),
-        browse: {
-          fandom: top('fandom', 14), relationship: top('relationship', 14),
-          character: top('character', 12), freeform: top('freeform', 14),
-          rating: sql(`SELECT rating AS name, count(*) AS n FROM works w
-                       WHERE rating IS NOT NULL AND rating <> '' AND ${shown('1=1')}
-                       GROUP BY rating ORDER BY n DESC`),
-        },
-      };
+      const shelves = [
+        shelf('reading', 'Continue reading', `${LOCAL_LAST_READ} DESC, w.work_id DESC`),
+        shelf('added', 'Recently added', 'COALESCE(w.fetched_at, w.downloaded_at) DESC'),
+        shelf('updated', 'Updated on the archive', 'w.updated DESC'),
+        shelf('long', 'Settle in', 'w.words DESC'),
+        shelf('short', 'One sitting', 'RANDOM()'),
+      ].filter((sh) => sh.works.length);
+      return part === 'shelves' ? { stats, shelves } : { stats, shelves, browse: LOCAL.browse() };
     },
 
     surprise: () => ({
@@ -201,11 +184,11 @@ export function createReadRoutes(sql) {
     },
 
     facets: (filters = {}) => {
-      const counts = {};
-      for (const state of Object.keys(STATES)) {
-        const q = buildWorksQuery({ ...filters, state });
-        counts[state] = sql(q.countSql, q.args)[0].n;
-      }
+      // Each state replaces the state filter and keeps all other filters.
+      const base = buildWorksQuery({ ...filters, state: 'all' });
+      const states = Object.entries(STATES).map(([key, where]) =>
+        `count(CASE WHEN ${where} THEN 1 END) AS "${key}"`);
+      const counts = one(base.countSql.replace('count(*) AS n', states.join(', ')), base.args);
       const tags = {};
       for (const kind of TAG_KINDS) {
         const q = buildFacetQuery(filters, kind, 40);
@@ -233,42 +216,36 @@ export function createReadRoutes(sql) {
     },
 
     work: (workId) => {
-      const work = one(`SELECT w.*, ${FF_VISITS} AS ff_visits FROM works w WHERE work_id = ?`, [workId]);
+      const work = one(`SELECT w.*, ${FF_VISITS} AS ff_visits,
+          r.chapter AS at_chapter, COALESCE(r.chapters_read, 0) AS chapters_read,
+          COALESCE(r.offset, 0) AS offset, r.opened_at,
+          COALESCE(strftime('%s', r.updated_at) * 1000, 0) AS position_at,
+          COALESCE(r.completed_before, 0) AS completed_before,
+          (SELECT count(*) FROM chapter_versions v WHERE v.work_id = w.work_id) AS versions
+        FROM works w LEFT JOIN reading r ON r.work_id = w.work_id WHERE w.work_id = ?`, [workId]);
       if (!work) throw new Error('no such work');
       const tags = {};
       for (const t of sql('SELECT kind, name FROM tags WHERE work_id = ? ORDER BY kind, name', [workId])) {
         (tags[t.kind] ??= []).push(t.name);
       }
-      const progress = one(
-        `SELECT chapter, offset, chapters_read, opened_at, completed_before,
-                strftime('%s', updated_at) * 1000 AS position_at
-           FROM reading WHERE work_id = ?`, [workId]);
+      const chapters = sql('SELECT number, title, words FROM chapters WHERE work_id = ? ORDER BY number', [workId]);
+      // Transform the notes only after all asynchronous queries have settled.
       return {
-        ...work,
-        at_chapter: progress?.chapter ?? null,
-        chapters_read: progress?.chapters_read ?? 0,
-        offset: progress?.offset ?? 0,
-        position_at: progress?.position_at ?? 0,
-        opened_at: progress?.opened_at ?? null,
-        completed_before: progress?.completed_before ?? 0,
-        tags,
+        ...work, tags, chapters,
         end_notes_html: work.end_notes_html ? sanitiseHtml(work.end_notes_html) : null,
-        chapters: sql('SELECT number, title, words FROM chapters WHERE work_id = ? ORDER BY number', [workId]),
-        versions: one('SELECT count(*) AS n FROM chapter_versions WHERE work_id = ?', [workId])?.n ?? 0,
       };
     },
 
     chapter: (workId, number) => {
-      const row = one('SELECT number, title, html FROM chapters WHERE work_id = ? AND number = ?',
-        [workId, number]);
+      const row = one(`SELECT c.number, c.title, c.html, w.skin_css FROM chapters c
+        LEFT JOIN works w ON c.work_id = w.work_id WHERE c.work_id = ? AND c.number = ?`, [workId, number]);
       if (!row) throw new Error('no such chapter');
-      const work = one('SELECT skin_css FROM works WHERE work_id = ?', [workId]);
-      const images = new Map(
+      const images = !/<img\b/i.test(row.html) ? new Map() : new Map(
         sql("SELECT url, sha256, fetched_at FROM images WHERE work_id = ? AND status = 'stored' AND length(sha256) = 64 AND length(bytes) > 0", [workId])
           .map((i) => [i.url, `/img/${i.sha256}?saved=${encodeURIComponent(i.fetched_at || "")}`])
       );
       return { number: row.number, title: row.title,
-        ...renderChapter(row, { skinCss: work?.skin_css ?? null, images }) };
+        ...renderChapter(row, { skinCss: row.skin_css, images }) };
     },
 
     /**
@@ -336,7 +313,8 @@ export function createReadRoutes(sql) {
     if (p === '/api/cover') return one('SELECT body FROM folio_records WHERE key=?', ['cover:' + q.id]) ?? {};
     if (p === '/api/chapters') return { rows: sql(`SELECT c.number,c.title,c.work_id,w.title AS work
       FROM chapters c JOIN works w ON w.work_id=c.work_id WHERE ${shown('instr(lower(c.title),lower(?))>0')} LIMIT 20`, [q.q]) };
-    if (p === '/api/home') return LOCAL.home();
+    if (p === '/api/home') return LOCAL.home(q.part);
+    if (p === '/api/browse') return LOCAL.browse();
     if (p === '/api/surprise') return LOCAL.surprise();
 
     let m;

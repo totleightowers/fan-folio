@@ -11,6 +11,10 @@ const app = await startApp({
   },
 });
 const { page, base, errors } = app;
+const reads = [];
+page.on('request', (req) => {
+  if (req.method() === 'GET') reads.push(new URL(req.url()).pathname);
+});
 page.setDefaultTimeout(4200);
 await page.addInitScript(() => {
   if (!localStorage.getItem('archive.prefs'))
@@ -38,6 +42,9 @@ try {
   assert.equal((await state(2)).opened_at, null);
   await click('#works .work-title-link:has-text("Harbour")');
   await read('Harbour');
+  assert.equal(reads.filter((path) => path === '/api/home').length, 1);
+  assert.equal(reads.filter((path) => path === '/api/works/1').length, 1);
+  await page.waitForSelector('#main[aria-busy]', { state: 'detached' });
   await page.waitForFunction(() => Math.abs(window.scrollY - 1080) < 2);
   await page.evaluate(() => window.scrollTo(0, 1600));
   await tabs();

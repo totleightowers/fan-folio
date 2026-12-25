@@ -97,6 +97,8 @@ try {
   });
   await page.goto('http://127.0.0.1:18766');
   await page.locator('#home').waitFor({ state: 'visible' });
+  // Home renders the shelves before it ranks the tags below them.
+  await page.locator('#browse-kind').waitFor({ state: 'visible' });
   for (const width of [390, 900]) {
     await page.setViewportSize({ width, height: 940 });
     assert.ok(await page.evaluate(() => {
@@ -813,7 +815,7 @@ try {
   await page.locator('[data-collection="all"]').click();
   await chooseLibraryOption('availability', 'known');
   await page.locator('#sort').selectOption('title');
-  await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length >= 50);
+  await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length === 16);
   await page.locator('#more').scrollIntoViewIfNeeded();
   await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length === 56);
   const lastChoice = page.locator('#works .work-title-link').filter({ hasText: 'Collection story 055' });
@@ -829,7 +831,7 @@ try {
   // The side list is the whole collection, not only what the Library had loaded.
   await page.locator('#sort').selectOption('words');
   await page.locator('#sort').selectOption('title');
-  await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length === 50);
+  await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length === 16);
   await page.locator('#works .work-title-link').first().click();
   await page.locator('#preview-library').waitFor({ state: 'visible' });
   await page.locator('#preview-more').scrollIntoViewIfNeeded();

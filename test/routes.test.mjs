@@ -111,3 +111,14 @@ test('nothing a reader can type reaches the SQL except as a bound argument', () 
   assert.equal(answer.total, 0);
   assert.ok(asked.some(args => args.some(a => String(a).includes(hostile))), 'it travelled as an argument');
 });
+
+test('combined facet counts match the Library with each reading state selected', () => {
+  const { routes } = library();
+  for (const filter of ['', '&availability=held', '&collection=visited', '&fandom=The%20Harbour']) {
+    const { counts } = routes.read('/api/facets?state=unread' + filter);
+    assert.equal(Object.keys(counts).length, 11);
+    for (const [state, count] of Object.entries(counts)) {
+      assert.equal(count, routes.read('/api/works?state=' + state + filter).total, state + filter);
+    }
+  }
+});

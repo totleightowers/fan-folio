@@ -316,6 +316,7 @@ function show(name, motion = 'none') {
    * on actually arriving, not on every redraw.
    */
   if (name === 'home' && changing) ready = refresh({ force: true });
+  if (name === 'explore') loadBrowse();
   /* A work opened from the library is still the library, and the tab bar says
      so rather than going blank the moment you touch anything. */
   if (TABBED.has(name)) inTab = name;
@@ -872,7 +873,9 @@ function workRow(w, { showHistory = false } = {}) {
   return node;
 }
 
-async function loadMore(reset = false, limit = 50) {
+// Paint the first screenful quickly. Later pages can be larger because the
+// reader already has rows to interact with while they arrive.
+async function loadMore(reset = false, limit = reset ? 16 : 40) {
   if (loading && !reset) return;
   const request = ++libraryRequest;
   loading = true;
@@ -884,10 +887,18 @@ async function loadMore(reset = false, limit = 50) {
     if (request !== libraryRequest) return;
     total = n;
     const box = $('#works');
-    for (const w of works) box.append(workRow(w, { showHistory: view.collection === 'visited'
+    const rows = document.createDocumentFragment();
+    for (const w of works) rows.append(workRow(w, { showHistory: view.collection === 'visited'
       || (view.sort === 'recent' && Boolean(w.last_read_at)) }));
+    box.append(rows);
     libraryRows.push(...works.map(w => ({ work_id: String(w.work_id), title: w.title, authors: w.authors })));
     offset += works.length;
+    // The sentinel may already be visible while a short first page is loading.
+    // Reobserve after insertion so a tall grid can fill another page.
+    if (works.length && offset < total) {
+      libraryMore.unobserve($('#more'));
+      libraryMore.observe($('#more'));
+    }
     $('#more').textContent = offset < total
       ? `${fmt(offset)} of ${fmt(total)}`
       : (total ? `${fmt(total)} works` : 'Nothing here yet');
@@ -922,9 +933,9 @@ async function restoreLibrary(loaded) {
   }
 }
 
-new IntersectionObserver((entries) => {
+const libraryMore = new IntersectionObserver((entries) => {
   if (entries[0].isIntersecting && offset < total && !loading) loadMore();
-}).observe($('#more'));
+}, { rootMargin: '0px 0px 450px' });
 
 /* How much each row says. The choice lived only inside View & filters, so a
    Library showing one work per screen looked like the only Library there was.
@@ -1796,7 +1807,7 @@ async function buildSettings() {
   };
 
   try {
-    const home = await api('/api/home');
+    const home = await api('/api/home?part=stats');
     const s = home.stats ?? {};
     $('#library-summary').textContent = `${fmt(s.works ?? 0)} works on this device`;
     add('Works', fmt(s.works ?? 0));
@@ -2506,6 +2517,10 @@ let freshenTimer = null;
 async function refresh({ works = false, force = false } = {}) {
   const settled = (view_) => force || $(`#${view_}`).hidden || window.scrollY < 40;
   const painting = [];
+  if (works) {
+    browseGeneration++;
+    if (showing() === 'explore') loadBrowse();
+  }
   if (settled('home')) painting.push(buildHome(), buildStartHere());
   if (works && settled('library') && !loading) { offset = 0; painting.push(loadMore(true)); }
   await Promise.allSettled(painting);
@@ -5321,7 +5336,7 @@ async function buildHome() {
   const request = ++homeRequest;
   let data;
   try {
-    data = await api('/api/home');
+    data = await api('/api/home?part=shelves');
   } catch (e) {
     if (request !== homeRequest) return;
     // say what actually went wrong; a blank home screen teaches nobody anything
@@ -5372,7 +5387,7 @@ async function buildHome() {
      * The total and See all include every matching work, beyond this preview.
      */
     const total = Number(shelf.total ?? shelf.works.length);
-    const shown = shelf.works.slice(0, shelf.key === 'reading' ? 6 : 3);
+    const shown = shelf.works.slice(0, 6);
     section.querySelector('.shelf-n').textContent = total;
     // The count is beside the shelf's name; saying it again on the button was the same number twice.
     section.querySelector('.shelf-head button').textContent = 'See all';
@@ -5385,7 +5400,7 @@ async function buildHome() {
     };
     const rail = section.querySelector('.rail');
     rail.classList.toggle('resume-rail', shelf.key === 'reading');
-    for (const w of shown) rail.append(shelf.key === 'reading' ? resumeCard(w) : workCard(w));
+    if (shelf.key === 'reading') for (const w of shown) rail.append(resumeCard(w));
     box.append(section);
     /* Collection totals follow the reading choices rather than interrupting them. */
     if (i === shelves.length - 1) box.append(stats);
@@ -5394,8 +5409,30 @@ async function buildHome() {
      now live. A library with no shelves at all still has counts. */
   if (!stats.isConnected) $('#home').insertBefore(stats, $('#starthere'));
 
-  buildBrowse(data.browse ?? {});
   folio.home(data);
+  // The tag rankings below the shelves should never hold up first paint.
+  if (showing() === 'home') {
+    clearTimeout(browseTimer);
+    browseTimer = setTimeout(() => { if (showing() === 'home') loadBrowse(); }, 700);
+  }
+}
+
+let browseTimer, browseGeneration = 0, browseLoaded = -1, browsePending = -1;
+async function loadBrowse() {
+  const version = browseGeneration;
+  if (browseLoaded === version || browsePending === version) return;
+  browsePending = version;
+  try {
+    const browse = await api('/api/browse');
+    if (version !== browseGeneration) return;
+    buildBrowse(browse);
+    folio.setBrowse(browse);
+    browseLoaded = version;
+  } catch (e) {
+    if (version === browseGeneration && showing() === 'explore') toast(e.message);
+  } finally {
+    if (browsePending === version) browsePending = -1;
+  }
 }
 
 /**
@@ -6318,7 +6355,7 @@ let transientForever = false;
 let chapterLoading = false;
 async function openChapter(workId, number, { transient = false, visitId = null,
     privateMode = folio.reader.privateMode && String(current.workId) === String(workId),
-    restore = null, history = false, find = false } = {}) {
+    restore = null, history = false, find = false, suppliedWork = null } = {}) {
   capturePlace();
   if (privateMode) transient = true;
   folio.reader.before(workId, { transient, privateMode, history });
@@ -6348,7 +6385,8 @@ async function openChapter(workId, number, { transient = false, visitId = null,
 
   let w; let ch;
   try {
-    w = currentWork?.work_id === workId ? currentWork : await api(`/api/works/${workId}`);
+    w = currentWork?.work_id === workId ? currentWork
+      : suppliedWork?.work_id === workId ? suppliedWork : await api(`/api/works/${workId}`);
     ch = await api(`/api/works/${workId}/chapters/${number}`);
   } catch (e) {
     if (token !== pending) return;
@@ -6764,8 +6802,22 @@ addEventListener('scroll', () => {
  * and that survives a fold, an unfold and a change of type size alike.
  */
 function blockAtTop() {
-  const blocks = $$('#workskin .userstuff > *');
-  for (let i = 0; i < blocks.length; i++) {
+  const blocks = $('#workskin .userstuff')?.children;
+  if (!blocks) return null;
+  // Plain prose flows in document order. Skip paragraphs above the viewport
+  // without forcing a layout read for each one. Work skins may rearrange them.
+  let start = 0;
+  if ($('#workskin').classList.contains('plain-prose')) {
+    let end = blocks.length;
+    while (end - start > 12) {
+      const mid = (start + end) >>> 1;
+      const box = blocks[mid].getBoundingClientRect();
+      if (!box.height) break;
+      if (box.bottom <= 0) start = mid + 1;
+      else end = mid;
+    }
+  }
+  for (let i = start; i < blocks.length; i++) {
     const box = blocks[i].getBoundingClientRect();
     if (box.bottom > 0) {
       return { index: i, within: box.height ? -box.top / box.height : 0 };
@@ -6776,7 +6828,7 @@ function blockAtTop() {
 
 function returnToAnchor(anchor) {
   if (!anchor) return;
-  const block = $$('#workskin .userstuff > *')[anchor.index];
+  const block = $('#workskin .userstuff')?.children[anchor.index];
   if (!block) return;
   const box = block.getBoundingClientRect();
   window.scrollTo(0, Math.max(0, window.scrollY + box.top + anchor.within * box.height));
@@ -7392,7 +7444,7 @@ async function start() {
     return;
   }
   if (!status.search) toast('This device\'s SQLite cannot do full-text search');
-  show('home');
+  const painted = show('home');
 
   /*
    * The home screen is built before anything else is seen to.
@@ -7407,7 +7459,6 @@ async function start() {
    */
   let redirected = false;
   const restored = folio.restore().catch(e => console.warn('Tab restoration', e));
-  const painted = refresh({ force: true });
 
   /* Each chore stands on its own: one of them failing is not a reason for the
      rest not to run, and never a reason to take the screen down with it. */

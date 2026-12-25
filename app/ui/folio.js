@@ -116,17 +116,28 @@ export function createFolio(host) {
     }
     toast(exists ? 'Already open' : 'Opened in background · ' + w.title);
   }
+  let opening = 0;
   async function activate(id, privateMode = false) {
-    const seq = ++request,
-      w = await page(id);
-    if (seq !== request) return;
-    if (w.error || w.hidden) throw new Error(w.error || 'Unavailable work');
-    if (!w.has_text) return openWork(id);
-    const tab = ws.get(id),
-      at = tab?.chapter || readingStatus(w).at;
-    const ch = w.chapters.find((c) => c.number === at) || w.chapters[0];
-    if (!ch) return openWork(id);
-    await openChapter(String(id), ch.number, { privateMode, visitId: privateMode ? null : tab?.visit });
+    const seq = ++request;
+    opening = seq;
+    $('#main').setAttribute('aria-busy', 'true');
+    try {
+      const w = await page(id);
+      if (seq !== request) return;
+      if (w.error || w.hidden) throw new Error(w.error || 'Unavailable work');
+      if (!w.has_text) return openWork(id);
+      const tab = ws.get(id),
+        at = tab?.chapter || readingStatus(w).at;
+      const ch = w.chapters.find((c) => c.number === at) || w.chapters[0];
+      if (!ch) return openWork(id);
+      await openChapter(String(id), ch.number, {
+        privateMode,
+        visitId: privateMode ? null : tab?.visit,
+        suppliedWork: w,
+      });
+    } finally {
+      if (opening === seq) $('#main').removeAttribute('aria-busy');
+    }
   }
   function tap(w) {
     if (!w.has_text || prefs.detailsFirst) return openWork(w.work_id);
@@ -254,7 +265,6 @@ export function createFolio(host) {
       pendingHome = data;
       return;
     }
-    browse = data.browse ?? {};
     const all = data.shelves || [];
     latest = all.find((s) => s.key === 'reading')?.works.filter((w) => w.has_text) || [];
     if (!latest.length)
@@ -818,6 +828,10 @@ export function createFolio(host) {
   init();
   return {
     reader,
+    setBrowse(data) {
+      browse = data;
+      if (showing() === 'explore') paintExplore();
+    },
     resetDiscovery: discovery.reset,
     route,
     home,

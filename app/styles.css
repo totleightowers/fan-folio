@@ -2118,7 +2118,7 @@ button:disabled, .opt:disabled {
  * Reduced motion gets a still, dimmed track: the row's own words already say
  * what is happening, so nothing is lost by holding it still.
  */
-.job-bar-waiting {
+.job-bar-waiting, #main[aria-busy='true']::before {
   background: linear-gradient(90deg,
     var(--rule) 0 40%, var(--accent) 50%, var(--rule) 60% 100%);
   background-size: 250% 100%;
@@ -2129,7 +2129,7 @@ button:disabled, .opt:disabled {
   to   { background-position: -50% 0; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .job-bar-waiting { animation: none; background: var(--rule); }
+  .job-bar-waiting, #main[aria-busy='true']::before { animation: none; background: var(--rule); }
 }
 .job-text { flex: 1 1 auto; min-width: 0; }
 .job-who {

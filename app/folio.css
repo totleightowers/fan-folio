@@ -25,6 +25,21 @@
 [hidden] {
   display: none !important;
 }
+/* A touch on a control can be acknowledged without waiting for a double tap. */
+button, summary, [role='button'] {
+  touch-action: manipulation;
+}
+button:active:not(:disabled) {
+  transition: none;
+}
+#main[aria-busy='true']::before {
+  content: '';
+  position: fixed;
+  inset: 0 0 auto;
+  height: 3px;
+  z-index: 40;
+  pointer-events: none;
+}
 :where([data-ff], .ff-counter, .ff-thumb, #ff-brand, #ff-explore, .ff-open) {
   font: inherit;
   color: inherit;
@@ -666,8 +681,9 @@
     font: 650 1.18rem system-ui;
     letter-spacing: -0.03em;
   }
-  #ff-brand svg {
-    width: 1.4rem;
+  #ff-brand .logo {
+    width: 1.85rem;
+    height: 1.85rem;
   }
   #bar .ff-counter,
   #tabs #ff-more {
