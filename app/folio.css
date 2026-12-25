@@ -360,6 +360,20 @@ button:active:not(:disabled) {
   margin: 1rem 0;
   max-width: 37rem;
 }
+#ff-advanced, #ff-search-actions {
+  grid-column: 1 / -1;
+}
+#ff-advanced summary {
+  cursor: pointer;
+  padding: 0.85rem 0;
+  font-weight: 600;
+}
+#ff-advanced:active > summary {
+  background: var(--press);
+}
+#ff-search-actions {
+  margin-top: 0.5rem;
+}
 #ff-online article h3 {
   margin: 0.25rem 0;
   font: 600 1.22rem/1.3 Georgia, serif;
@@ -754,16 +768,17 @@ button:active:not(:disabled) {
     padding: 1.5rem 1.7rem;
     min-height: 14rem;
   }
-  #ff-archive {
+  #ff-archive, #ff-advanced > div {
     display: grid;
-    grid-template-columns: 1fr 1fr;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
   }
   #ff-archive label {
     display: grid;
     gap: 0.3rem;
   }
-  #ff-archive label input {
+  #ff-archive label :is(input, select) {
+    width: 100%;
     max-width: 100%;
   }
 }

@@ -177,7 +177,37 @@
         <label>Fandom<input name="fandom_names"></label>
         <label>Relationship<input name="relationship_names"></label>
         <label>Word count<input name="word_count" placeholder="e.g. 1000-5000"></label>
-        <button class="primary" id="ff-submit">Search AO3</button>
+        <label>Completion<select name="complete">
+          <option value="">Any status</option><option value="T">Complete</option><option value="F">In progress</option>
+        </select></label>
+        <label>Sort by<select name="sort_column">
+          <option value="">Best match</option><option value="revised_at">Date updated</option>
+          <option value="word_count">Word count</option><option value="kudos_count">Kudos</option>
+          <option value="bookmarks_count">Bookmarks</option><option value="comments_count">Comments</option>
+          <option value="hits">Hits</option>
+        </select></label>
+        <label id="ff-order" hidden>Order<select name="sort_direction" disabled>
+          <option value="desc">Descending</option><option value="asc">Ascending</option>
+        </select></label>
+        <details id="ff-advanced">
+          <summary>More filters</summary>
+          <div>
+            <label>Characters<input name="character_names"></label>
+            <label>Additional tags<input name="freeform_names"></label>
+            <label>Crossovers<select name="crossover">
+              <option value="">Include</option><option value="F">Exclude</option><option value="T">Only crossovers</option>
+            </select></label>
+            <label>Chapters<select name="single_chapter">
+              <option value="">Any length</option><option value="1">Single chapter</option>
+            </select></label>
+            <label>Kudos<input name="kudos_count" placeholder="e.g. &gt;100"></label>
+            <label>Updated<input name="revised_at" placeholder="e.g. &lt;30 days"></label>
+          </div>
+        </details>
+        <div class="ff-flex" id="ff-search-actions">
+          <button class="primary" id="ff-submit">Search AO3</button>
+          <button class="ghost" type="button" id="ff-clear-search">Clear</button>
+        </div>
       </form>
       <p>Reading or opening a result in a tab saves a local copy.</p>
       <p id="ff-search-status" role="status"></p>

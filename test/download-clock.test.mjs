@@ -6,7 +6,7 @@ const js = readFileSync(new URL('../app/app.js', import.meta.url), 'utf8');
 const flush = async () => { for (let n = 0; n < 100; n++) await Promise.resolve(); };
 
 function clocks() {
-  const source = js.slice(js.indexOf('const waitingOnTheArchive = new Set();'), js.indexOf('function paced(run, onWait) {'));
+  const source = js.slice(js.indexOf('const waitingOnTheArchive = new Set();'), js.indexOf('function paced('));
   const queueWait = js.match(/runTask: \(workId, job\) => paced[\s\S]*?wait: ([^\n]+),\n/)[1];
   const listingWait = js.match(/const wait = ([^\n]+);/)[1];
   let now = 1000000;

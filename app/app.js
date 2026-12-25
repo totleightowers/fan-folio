@@ -4567,7 +4567,7 @@ window.__tick = () => {
   return true; // Android can distinguish a live runner from an unresponsive page.
 };
 
-function paced(run, onWait) {
+function paced(run, onWait, isCurrent) {
   const turn = archiveTurn;
   let release;
   archiveTurn = new Promise((r) => { release = r; });
@@ -4584,6 +4584,9 @@ function paced(run, onWait) {
         onWait?.(now + owed);
         await untilDue(owed);
       }
+      // A cleared search has made no request. Leave the slot open for the
+      // next caller once the existing cooldown has been honoured.
+      if (isCurrent && !isCurrent()) throw new Error('Stopped');
       onWait?.(0);
       lastArchiveAt = Date.now();
       keepPacing();
@@ -4602,13 +4605,12 @@ async function archivePage(url, { attempts = 4, jobId = null, onWait, isCurrent 
       const response = await paced(async () => {
         if (jobId !== null && jobs.isStopped(jobId)) throw new Error('Stopped');
         if (jobId !== null && ['paused', 'pausing'].includes(jobs.list().find(j => j.id === jobId)?.state)) return null;
-        if (isCurrent && !isCurrent()) throw new Error('Stopped');
         const res = await archiveRequest(url);
         const body = await res.text();
         // Publish a rate-limit cooldown before releasing the next request's turn.
         if (res.status === 429) slowDown();
         return { res, body };
-      }, onWait);
+      }, onWait, isCurrent);
       // Release the pacing lock while paused, including between retry attempts.
       if (!response) {
         if (!await jobs.waitUntilRunnable(jobId)) throw new Error('Stopped');
@@ -6355,7 +6357,7 @@ let transientForever = false;
 let chapterLoading = false;
 async function openChapter(workId, number, { transient = false, visitId = null,
     privateMode = folio.reader.privateMode && String(current.workId) === String(workId),
-    restore = null, history = false, find = false, suppliedWork = null } = {}) {
+    restore = null, history = false, find = false, suppliedWork = null, suppliedChapter = null } = {}) {
   capturePlace();
   if (privateMode) transient = true;
   folio.reader.before(workId, { transient, privateMode, history });
@@ -6385,9 +6387,13 @@ async function openChapter(workId, number, { transient = false, visitId = null,
 
   let w; let ch;
   try {
-    w = currentWork?.work_id === workId ? currentWork
-      : suppliedWork?.work_id === workId ? suppliedWork : await api(`/api/works/${workId}`);
-    ch = await api(`/api/works/${workId}/chapters/${number}`);
+    const supplied = suppliedWork?.work_id === workId;
+    const known = supplied ? suppliedWork : currentWork?.work_id === workId ? currentWork : null;
+    [w, ch] = await Promise.all([
+      known || api(`/api/works/${workId}`),
+      supplied && suppliedChapter?.number === number ? suppliedChapter : api(`/api/works/${workId}/chapters/${number}`),
+    ]);
+    if (w.error || ch.error) throw new Error(w.error || ch.error);
   } catch (e) {
     if (token !== pending) return;
     $('#workskin').replaceChildren(
@@ -7513,10 +7519,9 @@ const folio = createFolio({
   },
   async acquire(id, { onWait, isCurrent } = {}) {
     if (deletedAmong([id]).has(id)) throw new Error('This work was removed. Allow it in Settings first.');
-    if (!heldWithText([id], { unknownIsHeld: false }).has(id)) await paced(() => {
-      if (isCurrent && !isCurrent()) throw new Error('Stopped');
-      return addWork(id);
-    }, onWait);
+    if (!heldWithText([id], { unknownIsHeld: false }).has(id)) {
+      await paced(() => addWork(id), onWait, isCurrent);
+    }
   },
   pauseTracking() { capturePlace(); readingIsTransient = true; transientForever = true; },
   resumeTracking() {

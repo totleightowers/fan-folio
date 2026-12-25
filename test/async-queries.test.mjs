@@ -155,3 +155,28 @@ test('startup, settings and reading only request the rows each screen needs', as
   assert.equal(calls.length, 4);
   assert.ok(!calls.some(q => q.includes('FROM images')));
 });
+
+test('reader queues independent metadata before the first reply, then reads the selected chapter', async () => {
+  const sql = library();
+  const queries = [];
+  let release;
+  const hold = new Promise(resolve => { release = resolve; });
+  const routes = createAsyncReadRoutes(async (query, args) => {
+    queries.push(query);
+    await hold;
+    return sql(query, args);
+  });
+  const reading = routes.read('/api/works/1?reader=resume');
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(queries.length, 3);
+  release();
+  assert.equal((await reading).chapter.number, 1);
+  assert.equal(queries.length, 4);
+  const hidden = createAsyncReadRoutes(async (query, args) => {
+    assert.doesNotMatch(query, /c\.html/);
+    const rows = sql(query, args);
+    if (query.includes('SELECT w.*')) rows[0].hidden = 1;
+    return rows;
+  });
+  assert.equal((await hidden.read('/api/works/1?reader=resume')).chapter, null);
+});

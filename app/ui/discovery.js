@@ -79,6 +79,13 @@ export function createDiscovery(host) {
     $('#ff-online-tab').classList.toggle('selected', online);
     if (online) refresh();
   }
+  function sortOptions() {
+    const bestMatch = !form.elements.sort_column.value;
+    $('#ff-order').hidden = bestMatch;
+    form.elements.sort_direction.disabled = bestMatch;
+  }
+  form.elements.sort_column.onchange = sortOptions;
+  $('#ff-clear-search').onclick = reset;
   function reset() {
     session++;
     listing = lastQuery = null;
@@ -86,6 +93,8 @@ export function createDiscovery(host) {
     status.textContent = '';
     $('#ff-submit').disabled = false;
     form.reset();
+    sortOptions();
+    $('#ff-advanced').open = false;
     if (!$('#ff-remote').hidden) account();
   }
   function refresh() {

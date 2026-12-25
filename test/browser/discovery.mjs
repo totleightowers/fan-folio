@@ -116,6 +116,18 @@ try {
     await page.fill('#ff-archive [name=query]', q);
     await page.click('#ff-submit');
   };
+  assert.ok(await page.isHidden('#ff-order'));
+  const field = (name) => page.locator('#ff-archive [name="' + name + '"]');
+  await field('complete').selectOption('T');
+  await field('sort_column').selectOption('kudos_count');
+  await field('sort_direction').selectOption('asc');
+  await page.click('#ff-advanced summary');
+  await field('crossover').selectOption('F');
+  await field('single_chapter').selectOption('1');
+  await field('character_names').fill('River, Winter');
+  await field('freeform_names').fill('Hurt/Comfort');
+  await field('kudos_count').fill('>100');
+  await field('revised_at').fill('<30 days');
   await submit('light & dark');
   await page.waitForSelector('[data-result="60710533"]');
   assert.equal(await page.locator('#ff-online article').count(), 2);
@@ -123,6 +135,9 @@ try {
   assert.match(await page.innerText('[data-result="1"]'), /10,234 words/);
   assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await page.fill('#ff-archive [name=query]', 'new terms');
+  await field('complete').selectOption('F');
+  await field('sort_column').selectOption('');
+  assert.ok(await page.isHidden('#ff-order'));
   await page.click('[data-ff="live:1"]');
   await page.waitForFunction(() =>
     document.querySelector('#ff-search-status').textContent.includes('Waiting for AO3'),
@@ -139,6 +154,13 @@ try {
     ['1', '2', '1'],
   );
   assert.ok(requests.every((url) => url.searchParams.get('work_search[query]') === 'light & dark'));
+  for (const url of requests) {
+    for (const [name, expected] of Object.entries({
+      complete: 'T', crossover: 'F', single_chapter: '1', sort_column: 'kudos_count', sort_direction: 'asc',
+      character_names: 'River, Winter', freeform_names: 'Hurt/Comfort', kudos_count: '>100', revised_at: '<30 days',
+    })) assert.equal(url.searchParams.get('work_search[' + name + ']'), expected);
+  }
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
   await advance();
   await page.click('[data-ff="background:60710533"]');
   await page.waitForSelector('#ff-strip [data-tab-id="60710533"]');
@@ -148,9 +170,18 @@ try {
   await page.click('[data-ff="background:1"]');
   await page.waitForSelector('#ff-strip [data-tab-id="1"]');
   assert.equal(requests.length, 4);
+  await submit('cancel');
+  await page.waitForFunction(() => document.querySelector('#ff-search-status').textContent.includes('Waiting'));
+  await page.click('#ff-clear-search');
   await advance();
+  assert.equal(await field('character_names').inputValue(), '');
+  assert.equal(await field('complete').inputValue(), '');
+  assert.ok(await page.isHidden('#ff-order'));
+  assert.equal(await page.locator('[data-result]').count(), 0);
   await submit('offline');
   await page.waitForSelector('[data-ff="retry-search:0"]');
+  assert.equal(requests.length, 5);
+  assert.deepEqual([...requests.at(-1).searchParams.keys()], ['page', 'work_search[query]']);
   await advance();
   await submit('missing');
   await page.waitForFunction(() =>

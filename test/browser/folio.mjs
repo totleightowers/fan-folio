@@ -44,6 +44,8 @@ try {
   await read('Harbour');
   assert.equal(reads.filter((path) => path === '/api/home').length, 1);
   assert.equal(reads.filter((path) => path === '/api/works/1').length, 1);
+  assert.equal(reads.filter((path) => path.startsWith('/api/works/1/chapters/')).length, 0,
+    'the initial chapter travels with the work');
   await page.waitForSelector('#main[aria-busy]', { state: 'detached' });
   await page.waitForFunction(() => Math.abs(window.scrollY - 1080) < 2);
   await page.evaluate(() => window.scrollTo(0, 1600));

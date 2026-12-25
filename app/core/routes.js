@@ -14,6 +14,7 @@
 import { FF_VISITS } from './store/visits.js';
 import { renderChapter, sanitiseHtml } from './render.js';
 import { search } from './discover.js';
+import { readingStatus } from './reading.js';
 import { buildWorksQuery, buildFacetQuery, buildColumnFacet, buildAuthorFacet, buildAuthorCount, TAG_KINDS, STATES, COMPLETED, LOCAL_LAST_READ, shown } from './query.js';
 
 /** A count safe to inline: an integer, clamped, never reader-supplied text. */
@@ -77,6 +78,21 @@ const waiting = (e) => { if (e instanceof Awaiting) throw e; };
 
 export function createReadRoutes(sql) {
   const one = (query, args) => sql(query, args)[0] ?? null;
+
+  // On Android, enqueue independent reads together. SQLite still runs on its
+  // single worker, but no query needs a JavaScript callback to start the next.
+  function together(queries, args) {
+    const pending = [];
+    const rows = queries.map(query => {
+      try { return sql(query, args); }
+      catch (e) {
+        if (!(e instanceof Awaiting)) throw e;
+        pending.push(e.promise);
+      }
+    });
+    if (pending.length) throw new Awaiting(Promise.all(pending));
+    return rows;
+  }
 
   const LOCAL = {
     '/api/works': (params) => {
@@ -215,25 +231,35 @@ export function createReadRoutes(sql) {
       return { counts, tags, fandoms: tags.fandom, languages: tags.language, authorTotal };
     },
 
-    work: (workId) => {
-      const work = one(`SELECT w.*, ${FF_VISITS} AS ff_visits,
+    work: (workId, reader) => {
+      const [[work], tagRows, chapters] = together([
+        `SELECT w.*, ${FF_VISITS} AS ff_visits,
           r.chapter AS at_chapter, COALESCE(r.chapters_read, 0) AS chapters_read,
           COALESCE(r.offset, 0) AS offset, r.opened_at,
           COALESCE(strftime('%s', r.updated_at) * 1000, 0) AS position_at,
           COALESCE(r.completed_before, 0) AS completed_before,
           (SELECT count(*) FROM chapter_versions v WHERE v.work_id = w.work_id) AS versions
-        FROM works w LEFT JOIN reading r ON r.work_id = w.work_id WHERE w.work_id = ?`, [workId]);
+        FROM works w LEFT JOIN reading r ON r.work_id = w.work_id WHERE w.work_id = ?`,
+        'SELECT kind, name FROM tags WHERE work_id = ? ORDER BY kind, name',
+        'SELECT number, title, words FROM chapters WHERE work_id = ? ORDER BY number',
+      ], [workId]);
       if (!work) throw new Error('no such work');
-      const tags = {};
-      for (const t of sql('SELECT kind, name FROM tags WHERE work_id = ? ORDER BY kind, name', [workId])) {
-        (tags[t.kind] ??= []).push(t.name);
+      let chapter = null;
+      if (reader && !work.hidden && work.has_text && chapters.length) {
+        // A tab can point to a chapter removed by an update. Only load a
+        // chapter that exists in the current copy.
+        const at = Number(reader) || readingStatus({ ...work, chapters }).at;
+        const selected = chapters.find(c => c.number === at) ?? chapters[0];
+        chapter = LOCAL.chapter(workId, selected.number);
       }
-      const chapters = sql('SELECT number, title, words FROM chapters WHERE work_id = ? ORDER BY number', [workId]);
       // Transform the notes only after all asynchronous queries have settled.
-      return {
+      const tags = {};
+      for (const t of tagRows) (tags[t.kind] ??= []).push(t.name);
+      const details = {
         ...work, tags, chapters,
         end_notes_html: work.end_notes_html ? sanitiseHtml(work.end_notes_html) : null,
       };
+      return reader ? { work: details, chapter } : details;
     },
 
     chapter: (workId, number) => {
@@ -318,7 +344,9 @@ export function createReadRoutes(sql) {
     if (p === '/api/surprise') return LOCAL.surprise();
 
     let m;
-    if ((m = p.match(new RegExp(`^/api/works/${WORK}$`)))) return LOCAL.work(m[1]);
+    if ((m = p.match(new RegExp(`^/api/works/${WORK}$`)))) {
+      return LOCAL.work(m[1], q.reader);
+    }
     if ((m = p.match(new RegExp(`^/api/works/${WORK}/chapters/(\\d+)$`)))) return LOCAL.chapter(m[1], Number(m[2]));
     if ((m = p.match(new RegExp(`^/api/works/${WORK}/versions$`)))) return { versions: LOCAL.versions(m[1]) };
     if ((m = p.match(new RegExp(`^/api/works/${WORK}/versions/(\\d+)$`)))) return LOCAL.version(m[1], Number(m[2]));

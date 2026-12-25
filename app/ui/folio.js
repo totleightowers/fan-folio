@@ -122,18 +122,17 @@ export function createFolio(host) {
     opening = seq;
     $('#main').setAttribute('aria-busy', 'true');
     try {
-      const w = await page(id);
+      const tab = ws.get(id);
+      const result = await api('/api/works/' + encodeURIComponent(id) + '?reader=' + (Number(tab?.chapter) || 'resume'));
       if (seq !== request) return;
-      if (w.error || w.hidden) throw new Error(w.error || 'Unavailable work');
-      if (!w.has_text) return openWork(id);
-      const tab = ws.get(id),
-        at = tab?.chapter || readingStatus(w).at;
-      const ch = w.chapters.find((c) => c.number === at) || w.chapters[0];
-      if (!ch) return openWork(id);
-      await openChapter(String(id), ch.number, {
+      const { work: w, chapter } = result;
+      if (result.error || !w || w.hidden) throw new Error(result.error || 'Unavailable work');
+      if (!chapter) return openWork(id);
+      await openChapter(String(id), chapter.number, {
         privateMode,
         visitId: privateMode ? null : tab?.visit,
         suppliedWork: w,
+        suppliedChapter: chapter,
       });
     } finally {
       if (opening === seq) $('#main').removeAttribute('aria-busy');

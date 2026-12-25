@@ -50,3 +50,19 @@ test('listing 429 response publishes cooldown before another caller can take its
   await f.tick(300999);assert.equal(sent,false);
   await f.tick(301000);await work;assert.equal(sent,true);
 });
+
+test('clearing a queued search preserves the cooldown without charging for a request', async () => {
+  const f = fixture();
+  f.setCooldown(1600);
+  let current = true, sent = false;
+  const cancelled = assert.rejects(f.archivePage('discard', { isCurrent: () => current }), /Stopped/);
+  const next = f.paced(() => { sent = true; });
+  await flush();
+  current = false;
+  await f.tick(1599);
+  assert.equal(sent, false);
+  await f.tick(1600);
+  await cancelled;
+  assert.equal(sent, true);
+  await next;
+});

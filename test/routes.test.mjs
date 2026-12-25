@@ -122,3 +122,15 @@ test('combined facet counts match the Library with each reading state selected',
     }
   }
 });
+
+test('a reader request resumes, honours a tab and handles chapters removed by an update', () => {
+  const { routes } = library();
+  const saved = routes.read('/api/works/1?reader=resume');
+  assert.deepEqual(saved.work, routes.read('/api/works/1'));
+  assert.deepEqual(saved.chapter, routes.read('/api/works/1/chapters/2'));
+  const first = routes.read('/api/works/1/chapters/1');
+  assert.deepEqual(routes.read('/api/works/1?reader=1').chapter, first);
+  assert.deepEqual(routes.read('/api/works/1?reader=99').chapter, first);
+  assert.doesNotMatch(first.html, /script/);
+  assert.equal(routes.read('/api/works/3?reader=resume').chapter, null);
+});

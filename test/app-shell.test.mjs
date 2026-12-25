@@ -483,7 +483,7 @@ test('a destination opens before its data is awaited', () => {
     const end = body.indexOf('\n}\n');
     const source = body.slice(0, end);
     assert.ok(source.includes(nav), `${fn} should navigate to its destination`);
-    assert.ok(source.indexOf(nav) < source.indexOf('await api('),
+    assert.ok(source.indexOf(nav) < source.search(/\bawait (?:api|Promise\.all)\(/),
       `${fn} awaits data before opening the destination, so the tap looks ignored`);
   }
 });
@@ -2866,7 +2866,7 @@ test('a face that ships with the app is not fetched from Google', () => {
  */
 test('a tick releases a wait that is owed, and only one that is owed', async () => {
   const from = js.indexOf('const waitingOnTheArchive = new Set();');
-  const to = js.indexOf('function paced(run, onWait) {');
+  const to = js.indexOf('function paced(');
   const source = js.slice(from, to) + '\nreturn untilDue;';
 
   /* A clock that only moves when this test moves it, and timers that never
