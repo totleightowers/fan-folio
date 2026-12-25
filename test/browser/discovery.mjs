@@ -145,7 +145,13 @@ try {
   const advance = () => page.evaluate(() => window.advanceArchive());
   await advance();
   await page.waitForSelector('[data-result="5"]');
-  await page.setViewportSize({ width: 1040, height: 800 });
+  for (const width of [320, 1040]) {
+    await page.setViewportSize({ width, height: 800 });
+    assert.ok(await page.locator('#ff-archive select:visible').evaluateAll(
+      (fields) => fields.length >= 4 && fields.every((el) => el.offsetWidth >= el.parentElement.clientWidth - 2)),
+    'stacked controls use the label width so selected options stay readable');
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1));
+  }
   await advance();
   await page.click('[data-ff="live:-1"]');
   await page.waitForSelector('[data-result="60710533"]');

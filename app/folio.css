@@ -319,7 +319,7 @@ button:active:not(:disabled) {
 }
 :is(#ff-panel, #ff-archive, #ff-sidebar, #ff-finder)
   :is(input:not([type='checkbox'], [type='range']), textarea, select) {
-  max-width: 70%;
+  max-width: var(--ff-field-width, 70%);
   min-width: 0;
   font: inherit;
   background: var(--surface);
@@ -773,13 +773,16 @@ button:active:not(:disabled) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 0.6rem;
   }
+}
+@media (min-width: 44.01rem), (max-width: 22rem) {
   #ff-archive label {
+    --ff-field-width: 100%;
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     gap: 0.3rem;
   }
   #ff-archive label :is(input, select) {
     width: 100%;
-    max-width: 100%;
   }
 }
 [data-tabs='always'] {
