@@ -666,8 +666,19 @@
     <button id="addwork-go" class="primary">Add link</button>
   </div>
   <div class="add-sources">
+    <input id="work-list-file" type="file" accept="text/plain" hidden>
+    <button id="add-work-list" class="settings-row"><span><strong>Import AO3 links</strong><small>Choose a text file with one work URL per line</small></span><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
     <button id="add-epubs" class="settings-row"><span><strong>Import EPUBs</strong><small>Choose files from your device</small></span><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
     <button id="add-bookmarks" class="settings-row"><span><strong>From your AO3 bookmarks</strong><small>Check for new works or reconcile the whole list</small></span><svg class="ic" aria-hidden="true"><use href="#i-chevron"/></svg></button>
+  </div>
+</dialog>
+
+<dialog id="work-list-dialog" aria-labelledby="work-list-title">
+  <h2 id="work-list-title">Import AO3 links</h2>
+  <p class="setting-note" id="work-list-summary"></p>
+  <div class="addwork-actions">
+    <button class="close" data-close="work-list-dialog">Cancel</button>
+    <button id="queue-work-list" class="primary">Queue downloads</button>
   </div>
 </dialog>
 

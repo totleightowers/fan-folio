@@ -1,5 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { workListIds } from '../app/core/ao3/urls.js';
 import { postIdFrom, postWorks } from '../app/core/post-links.js';
 
 const reply = (status, body) => ({status, ok: status === 200, text: async () => body});
@@ -65,8 +66,8 @@ test('a thread of threads follows self-replies, quotes and short links through l
     onProgress:step => progress.push([step.level,step.workIds]),
   });
   assert.deepEqual(calls,['thread:' + root,'thread:20','short:next','thread:30','thread:40']);
-  assert.deepEqual(progress,[[1,[]],[2,['1']],[3,[]],[4,['4']]]);
-  assert.deepEqual(result,{workIds:['1','4'],failed:0,incomplete:false});
+  assert.deepEqual(progress,[[1,[]],[2,['1']],[3,[]],[4,['4','6']]]);
+  assert.deepEqual(result,{workIds:['1','4','6'],failed:0,incomplete:false});
 });
 
 test('long threads resume at the last post without spending another level or scanning the prefix twice', async () => {
@@ -95,7 +96,7 @@ test('a failed branch does not hide sibling links, and a cached quote survives a
   };
   const result = await postWorks('10',{request:async key => { calls.push(key); return data[key]; }});
   assert.deepEqual(calls,['thread:10','thread:20','post:20','thread:30','post:30']);
-  assert.deepEqual(result,{workIds:['3','4'],failed:1,incomplete:true});
+  assert.deepEqual(result,{workIds:['4','3'],failed:1,incomplete:true});
 });
 
 test('a wide collection is bounded and marked incomplete', async () => {
@@ -107,4 +108,87 @@ test('a wide collection is bounded and marked incomplete', async () => {
   }});
   assert.equal(calls,100);
   assert.deepEqual(result,{workIds:['12'],failed:0,incomplete:true});
+});
+
+const conversation = (status, replies, bottom) => reply(200, JSON.stringify({
+  code:200, status, replies, cursor:{bottom},
+}));
+
+test('a fourth-level list collects quotes across sibling pages and skips bystanders and repeats', async () => {
+  const list = post('4', [], {replies:3});
+  const rec = (id, workId) => post(id, [], {quote:post('9'+id, [work(workId)])});
+  const data = {
+    'thread:1':thread(post('1',[url('2')])),
+    'thread:2':thread(post('2',[url('3')])),
+    'thread:3':thread(post('3',[],{quote:list})),
+    'thread:4':thread(list,rec('5','10')),
+    'conversation:4':conversation(list,[rec('5','10'),rec('6','11'),
+      {...rec('7','12'),author:{id:'88'}}, {...rec('8','13'),author:{id:'9',protected:true}}], 'Ab-_9'),
+    'conversation:4:Ab-_9':conversation(list,[rec('6','11'),rec('9','14')],'unused'),
+  };
+  const calls = [], progress = [];
+  const result = await postWorks('1', {
+    request:async key => { calls.push(key); return data[key]; },
+    onProgress:step => progress.push([step.level,step.workIds]),
+  });
+  assert.deepEqual(calls,Object.keys(data));
+  assert.deepEqual(progress.slice(-3),[[4,['10']],[4,['11']],[4,['14']]]);
+  assert.deepEqual(result,{workIds:['10','11','14'],failed:0,incomplete:false});
+});
+
+test('a bad conversation response keeps the chain and cannot substitute another author or cursor', async () => {
+  const list = post('1',[],{replies:3});
+  for (const [response, expected] of [
+    [conversation({...list,author:{id:'88'}},[post('3',[work('2')])]),['1']],
+    [conversation(post('4'),[post('3',[work('2')])]),['1']],
+    [conversation(list,[post('3',[work('2')])],'bad&cursor'),['1','2']],
+    [reply(503,''),['1']],
+  ]) {
+    const calls = [];
+    const result = await postWorks('1',{request:async key => {
+      calls.push(key);
+      return key === 'thread:1' ? thread(list,post('2',[work('1')])) : response;
+    }});
+    assert.deepEqual(calls,['thread:1','conversation:1']);
+    assert.deepEqual(result,{workIds:expected,failed:0,incomplete:true});
+  }
+});
+
+test('conversation links keep their depth and a repeating cursor cannot loop', async () => {
+  const list = post('1',[],{replies:5});
+  const data = {
+    'thread:1':thread(list,post('2',[url('3')])),
+    'conversation:1':conversation(list,[post('4',[url('5')])],'next'),
+    'conversation:1:next':conversation(list,[post('6',[work('1')])],'next'),
+    'thread:3':thread(post('3',[work('2')])),
+    'thread:5':thread(post('5',[work('3')])),
+  };
+  const calls = [], levels = [];
+  const result = await postWorks('1', {
+    request:async key => { calls.push(key); return data[key]; },
+    onProgress:step => levels.push(step.level),
+  });
+  assert.deepEqual(calls,Object.keys(data));
+  assert.deepEqual(levels,[1,1,1,2,2]);
+  assert.deepEqual(result,{workIds:['1','2','3'],failed:0,incomplete:true});
+});
+
+test('work list import accepts one AO3 work URL per line and rejects mixed or ambiguous files', () => {
+  assert.deepEqual(workListIds(work('1')+'\r\n\n'+work('1')+'/chapters/5\nhttps://ao3.org/works/2?x=4'),['1','2']);
+  for (const invalid of ['', '123', 'https://evil.org/works/5', 'https://ao3.org/chapters/1',
+    work('1')+'\nnot a link',work('1')+' '+work('2')]) assert.throws(() => workListIds(invalid));
+});
+
+test('a thread with no visible chain can still have sibling replies, and all FxEmbed pages share a rate limit', async () => {
+  const calls = [];
+  const root = post('1',[url('3')],{replies:10});
+  const data = {
+    'thread:1':thread(root),
+    'conversation:1':conversation(root,[post('2',[work('4')])],'more'),
+    'conversation:1:more':reply(429,''),
+    'post:3':reply(200,JSON.stringify({url:url('3'),html:''})),
+  };
+  const result = await postWorks('1',{request:async key => { calls.push(key); return data[key]; }});
+  assert.deepEqual(calls,Object.keys(data));
+  assert.deepEqual(result,{workIds:['4'],failed:0,incomplete:true});
 });

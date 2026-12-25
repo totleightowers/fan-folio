@@ -142,9 +142,13 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 if (view.getUrl() == null || !view.getUrl().startsWith(ORIGIN + "/")) return false;
                 if (coverResult != null) coverResult.onReceiveValue(null);
                 coverResult = result;
-                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT)
-                        .addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
-                        .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"image/jpeg","image/png","image/webp"});
+                Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE);
+                if (java.util.Arrays.asList(params.getAcceptTypes()).contains("text/plain")) {
+                    pick.setType("text/plain");
+                } else {
+                    pick.setType("image/*").putExtra(Intent.EXTRA_MIME_TYPES,
+                        new String[]{"image/jpeg","image/png","image/webp"});
+                }
                 startActivityForResult(pick, PICK_COVER);
                 return true;
             }

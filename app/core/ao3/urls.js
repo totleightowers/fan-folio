@@ -194,6 +194,24 @@ export function isAo3Link(input) {
   }
 }
 
+/** Only explicit AO3 work links can be queued from a local text file. */
+export function workListIds(text) {
+  const ids = new Set();
+  for (const line of text.split(/\r?\n/)) {
+    const link = line.trim();
+    if (!link) continue;
+    let url;
+    try { url = new URL(link); } catch { /* Reject the file below. */ }
+    const id = url && /^https?:$/.test(url.protocol) && AO3_HOSTS.has(url.hostname)
+      && !url.username && !url.password && !url.port && !/\s/.test(link)
+      && /^\/(?:collections\/[^/]+\/)?works\/([1-9]\d*)(?:\/chapters\/\d+)?\/?$/.exec(url.pathname)?.[1];
+    if (!id || !Number.isSafeInteger(Number(id))) throw new Error('Use one AO3 work URL per line.');
+    ids.add(id);
+  }
+  if (!ids.size) throw new Error('No AO3 work links in this file.');
+  return [...ids];
+}
+
 /** A chapter on its own. The archive redirects it to the work that owns it. */
 export function chapterUrl(chapterId) {
   return `${ORIGIN}/chapters/${Number(chapterId)}`;

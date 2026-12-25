@@ -42,7 +42,7 @@ function threadPosts(data, id) {
   const posts = (Array.isArray(data.thread) ? data.thread : [])
     .filter(post => publicPost(post) && post.author.id === data.status.author.id);
   if (!posts.some(post => post.id === id)) posts.unshift(data.status);
-  return posts.map(postInfo);
+  return { posts: posts.map(postInfo), status: data.status };
 }
 
 function postInfo(post) {
@@ -60,7 +60,7 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
   const limited = new Set();
   let failed = 0, incomplete = false, lookups = 0;
   async function lookup(key) {
-    const service = key.split(':')[0];
+    const service = key.startsWith('conversation:') ? 'thread' : key.split(':')[0];
     if (limited.has(service)) return { status: 429 };
     const response = await request(key);
     if (response.status === 429) limited.add(service);
@@ -101,54 +101,110 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
 
   async function read(id, quote) {
     // A complete standalone quote needs no second network request.
-    if (quote?.replies === 0 && !quote.replying_to) return [postInfo(quote)];
+    if (quote?.replies === 0 && !quote.replying_to) return { posts: [postInfo(quote)] };
     try {
       const result = await lookup('thread:' + id);
-      const posts = result.ok && threadPosts(JSON.parse(await result.text()), id);
-      if (posts) return posts;
+      const page = result.ok && threadPosts(JSON.parse(await result.text()), id);
+      if (page) return page;
     } catch { /* The public thread service may be unavailable. */ }
     incomplete = true;
-    if (quote) return [postInfo(quote)];
-    return [{ id, links: await embedLinks(id, lookup) }];
+    if (quote) return { posts: [postInfo(quote)] };
+    return { posts: [{ id, links: await embedLinks(id, lookup) }] };
   }
 
-  // Walk breadth first so a shared descendant is always read at its shallowest
-  // level. A self-reply is part of the same thread, even on a continuation page.
-  let current = new Map([[postId, null]]);
-  for (let level = 1; current?.size; level++) {
-    const next = level < LEVELS ? new Map() : null;
-    for (const [id, quote] of current) {
-      if (visited.has(id)) continue;
-      let cursor = id;
-      do {
-        if (lookups >= MAX_THREADS) { incomplete = true; break; }
-        lookups++;
-        let posts;
-        try { posts = await read(cursor, cursor === id ? quote : null); }
-        catch (error) {
-          if (cursor === postId) throw error;
-          visited.add(cursor);
-          failed++;
-          break;
+  async function scan(posts, level, next) {
+    const before = ids.size;
+    for (const post of posts) {
+      if (visited.has(post.id)) continue;
+      visited.add(post.id);
+      const links = [...post.links];
+      if (publicPost(post.quote)) {
+        // The recommendation itself is often already embedded, even at
+        // the depth limit. Only opening its thread costs another level.
+        enqueue(next, post.quote.id, post.quote);
+        for (const link of postInfo(post.quote).links) {
+          if (AO3_HOSTS.has(webUrl(link)?.hostname)) links.push(link);
         }
-        const before = ids.size;
-        const last = posts.at(-1);
-        // Long threads can stop after the first 30 replies. Asking for the
-        // last post can return more of the chain, including the same prefix.
-        cursor = posts.length >= 31 && last.replies > 0 && !visited.has(last.id)
-          && last.id !== cursor ? last.id : null;
-        for (const post of posts) {
-          if (visited.has(post.id)) continue;
-          visited.add(post.id);
-          if (publicPost(post.quote)) enqueue(next, post.quote.id, post.quote);
-          for (const link of post.links) {
-            try { await collect(link, next); } catch { failed++; }
-          }
-        }
-        await onProgress?.({ level, checked: lookups, workIds: [...ids].slice(before) });
-      } while (cursor);
+      }
+      for (const link of links) {
+        try { await collect(link, next); } catch { failed++; }
+      }
     }
-    current = next;
+    await onProgress?.({ level, checked: lookups, workIds: [...ids].slice(before) });
+  }
+
+  // The thread endpoint follows one chain. Authors also post whole lists
+  // as sibling replies to a single status. Page those at the same level.
+  async function siblings(status, level, next) {
+    const seen = new Set(), cursors = new Set();
+    let cursor = '';
+    do {
+      if (lookups >= MAX_THREADS) { incomplete = true; return; }
+      lookups++;
+      let data;
+      try {
+        const result = await lookup('conversation:' + status.id + (cursor ? ':' + cursor : ''));
+        if (result.ok) data = JSON.parse(await result.text());
+      } catch { /* Keep the original chain when the extra page fails. */ }
+      // FxEmbed can return an empty terminal page without a status.
+      if (cursor && data?.code === 200 && data.status === null
+          && Array.isArray(data.replies) && !data.replies.length) return;
+      if (data?.code !== 200 || !publicPost(data.status) || data.status.id !== status.id
+          || data.status.author.id !== status.author.id || !Array.isArray(data.replies)) {
+        incomplete = true;
+        return;
+      }
+      const replies = data.replies.filter(p => publicPost(p) && p.author.id === status.author.id);
+      const before = seen.size;
+      for (const post of replies) seen.add(post.id);
+      await scan(replies.map(postInfo), level, next);
+      cursor = data.cursor?.bottom;
+      if (!cursor || seen.size >= status.replies) return;
+      if (seen.size === before || typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(cursor)
+          || cursors.has(cursor)) {
+        incomplete = true;
+        return;
+      }
+      cursors.add(cursor);
+    } while (cursor);
+  }
+
+  // Links from extra replies can outnumber the entire index. Read the
+  // main chains breadth first, then expand those extra links at their
+  // original levels with whatever remains of the same request budget.
+  const levels = () => Array.from({ length: LEVELS }, () => new Map());
+  const primary = levels(), supplemental = levels();
+  primary[0].set(postId, null);
+  for (const queue of [primary, supplemental]) {
+    for (const [index, current] of queue.entries()) {
+      const next = queue[index + 1];
+      for (const [id, quote] of current) {
+        if (visited.has(id)) continue;
+        let cursor = id;
+        do {
+          if (lookups >= MAX_THREADS) { incomplete = true; break; }
+          lookups++;
+          let page;
+          try { page = await read(cursor, cursor === id ? quote : null); }
+          catch (error) {
+            if (cursor === postId) throw error;
+            visited.add(cursor);
+            failed++;
+            break;
+          }
+          const { posts, status } = page;
+          const last = posts.at(-1);
+          // A long chain can repeat the prefix on its continuation page.
+          const resume = posts.length >= 31 && last.replies > 0 && !visited.has(last.id)
+            && last.id !== cursor;
+          await scan(posts, index + 1, next);
+          if (status?.replies > 1 && (last.id !== status.id || posts.length === 1)) {
+            await siblings(status, index + 1, supplemental[index + 1]);
+          }
+          cursor = resume ? last.id : null;
+        } while (cursor);
+      }
+    }
   }
   return { workIds: [...ids], failed, incomplete };
 }

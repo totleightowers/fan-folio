@@ -38,7 +38,7 @@ import { parseListing, signedInUser, parseUserCounts, blurbDate } from './core/a
 import { languageName } from './core/ao3/markup.js';
 import { readings as historyUrl, bookmarks as bookmarksUrl, authorWorks as authorWorksUrl,
   authorBookmarks as authorBookmarksUrl, authorProfile as authorProfileUrl,
-  isOrphan, linkTarget, bookmarkListTarget, bookmarkListPage, ORIGIN as AO3 } from './core/ao3/urls.js';
+  isOrphan, linkTarget, workListIds, bookmarkListTarget, bookmarkListPage, ORIGIN as AO3 } from './core/ao3/urls.js';
 import { DURATION } from './core/motion.js';
 import { createSwipe } from './core/swipe.js';
 import { ownsHorizontal, dismisses } from './core/gesture.js';
@@ -7232,7 +7232,7 @@ async function readPostLinks(id, postId) {
       resolveSeries: series => resolve(async () => (await addWork(AO3 + '/series/' + series)).workIds),
       onProgress: async ({ level, checked, workIds: found }) => {
         await check();
-        jobs.note(id, { say: `Level ${level} · ${checked} thread${checked === 1 ? '' : 's'} checked` });
+        jobs.note(id, { say: `Level ${level} · ${checked} thread check${checked === 1 ? '' : 's'}` });
         if (!found.length) return;
         const held = heldWithText(found, { unknownIsHeld: false });
         const deleted = deletedAmong(found);
@@ -7272,6 +7272,42 @@ function startBookmarkList({ user, pseud = null }) {
   void walkAuthor(name, { listing: 'bookmarks', jobId: id })
     .catch(error => toast(error.message)).finally(() => jobs.seal(id));
 }
+
+const listFile = $('#work-list-file');
+$('#add-work-list').onclick = () => {
+  if (!isNative) { toast('Import links in the Android app'); return; }
+  listFile.click();
+};
+listFile.onchange = async () => {
+  const file = listFile.files[0];
+  listFile.value = '';
+  if (!file) return;
+  try {
+    if (file.size > 1024 * 1024) throw new Error('Choose a text file up to 1 MB.');
+    const ids = workListIds(await file.text());
+    if (!addDialog.open) return;
+    const held = heldWithText(ids, { unknownIsHeld: false }), deleted = deletedAmong(ids);
+    const workIds = ids.filter(id => !held.has(id) && !deleted.has(id));
+    if (!workIds.length) throw new Error('All works are already saved or were previously deleted.');
+    const dialog = $('#work-list-dialog');
+    $('#work-list-summary').textContent = `Queue ${fmt(workIds.length)} of ${fmt(ids.length)} unique works? Downloads skips saved and previously deleted works.`;
+    const queue = $('#queue-work-list');
+    queue.disabled = false;
+    queue.onclick = () => {
+      queue.disabled = true;
+      closeSheet(dialog);
+      jobs.add({ author: 'AO3 links', part: 'works', source: { kind: 'works' }, workIds });
+      go('activity');
+    };
+    closeSheet(addDialog);
+    openSheet(dialog);
+  } catch (error) {
+    const status = $('#addwork-status');
+    status.hidden = false;
+    status.className = 'addwork-status bad';
+    status.textContent = error.message;
+  }
+};
 
 $('#add-epubs').onclick = () => { closeSheet(addDialog); $('#import-epubs').click(); };
 $('#add-bookmarks').onclick = () => { closeSheet(addDialog); openBookmarkSync(); };

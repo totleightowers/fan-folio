@@ -45,8 +45,9 @@ public class ArchiveHttpCheck {
             check(request.header("Cookie") == null, "public lookup has no session");
             lookups.add(request.url().host());
             if (request.url().host().equals("api.fxtwitter.com")) {
-                check(request.url().toString().equals("https://api.fxtwitter.com/2/thread/1437577007462764546"),
-                    "thread lookup sends only the requested post ID");
+                String[] pages = {"thread/1437577007462764546", "conversation/123", "conversation/123?cursor=a_B-9"};
+                check(request.url().toString().equals("https://api.fxtwitter.com/2/" + pages[lookups.size() - 1]),
+                    "thread lookup sends only the requested post ID and optional cursor");
                 return response(request, 200, null, "{}".getBytes("UTF-8")).newBuilder()
                     .header("Set-Cookie", "thread=value").build();
             }
@@ -58,12 +59,17 @@ public class ArchiveHttpCheck {
             return response(request, 301, null, new byte[0]).newBuilder().header("Location", URL).build();
         }, jar);
         check(posts.postLink("thread:1437577007462764546").text().equals("{}"), "thread read");
+        check(posts.postLink("conversation:123").text().equals("{}"), "conversation read");
+        check(posts.postLink("conversation:123:a_B-9").text().equals("{}"), "next conversation page");
         check(posts.postLink("post:123").text().equals("{}"), "embed read");
         check(URL.equals(posts.postLink("short:Ab123").location), "short destination returned without following");
-        for (String bad : new String[]{"thread:0", "thread:1/other", "thread:1?x", "post:123&url=other", "short:../unsafe", URL}) {
+        for (String bad : new String[]{"thread:0", "thread:1/other", "thread:1?x", "post:123&url=other", "short:../unsafe", URL,
+                "conversation:0", "conversation:123:", "conversation:1:../x", "conversation:1:a&b",
+                "conversation:1:" + "a".repeat(4097)}) {
             try { posts.postLink(bad); throw new AssertionError("unexpected post request"); } catch (IOException expected) {}
         }
-        check(lookups.equals(Arrays.asList("api.fxtwitter.com", "publish.x.com", "t.co")) && jar.updates == 0, "isolated lookups only");
+        check(lookups.equals(Arrays.asList("api.fxtwitter.com", "api.fxtwitter.com", "api.fxtwitter.com",
+            "publish.x.com", "t.co")) && jar.updates == 0, "isolated lookups only");
         int[] calls = {0};
         ArchiveHttp http = transport(chain -> {
             calls[0]++;

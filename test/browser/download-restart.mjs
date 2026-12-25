@@ -305,6 +305,19 @@ try {
   await page.waitForFunction(()=>!window.__downloadsPending());
   assert.match(saved().at(-1).issue,/public/);
   await page.close(); requests.length=0; postRequests.length=0;
+  db.exec("DELETE FROM chapters WHERE work_id='1'; DELETE FROM works WHERE work_id='1'; DELETE FROM meta;");
+  await open('',0,true);
+  await page.locator('#add').click();
+  await page.locator('#work-list-file').setInputFiles({name:'works.txt',mimeType:'text/plain',
+    buffer:Buffer.from('https://ao3.org/works/1\nhttps://ao3.org/works/1\nhttps://ao3.org/works/2')});
+  await page.locator('#work-list-dialog').waitFor();
+  assert.match(await page.locator('#work-list-summary').textContent(),/1 of 2/);
+  assert.deepEqual(requests,[]);
+  await page.locator('#queue-work-list').click();
+  await page.waitForFunction(()=>!window.__downloadsPending());
+  assert.deepEqual(requests,['/works/1']);
+  assert.equal(saved()[0].source.kind,'works');
+  await page.close(); requests.length=0;
   db.exec('DELETE FROM chapters; DELETE FROM works; DELETE FROM meta;');
   await open('__pauseAll',0,true,['123','789']);
   assert.deepEqual(await page.evaluate(()=>window.shared),[]);

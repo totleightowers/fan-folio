@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.8](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.8/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The new icon shows an open book under a gold star.
+[Download Preview alpha.9](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.9/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -22,6 +22,12 @@ The import screen shows elapsed time and bytes copied. A percentage appears when
 Preview uses the saved scroll offset from a v3 backup when opening a chapter. A different font or screen width can move the text around that point. After reading in v6, Preview also remembers the paragraph so it can follow layout changes.
 
 A full library merge keeps reading positions already on this device. **Transfer preview reading data** accepts a newer position only if the chapter exists here. Notes and visits for existing works can still transfer independently. Transferring the same backup again keeps each visit once.
+
+## Import recommendations
+
+Share a public X/Twitter post to Preview or paste its link under **+ → Add link**. Alpha.9 checks AO3 links in public quotes and pages through the author's replies when a list branches. It follows linked threads up to four levels deep. The scan uses FxEmbed and can stop after 100 thread checks, including reply pages, or 256 short links. Downloads flags partial results. For a large index, you can also share a particular subthread to give it a fresh scan.
+
+If you have a plain text list, choose **+ → Import AO3 links**. Select a file up to 1 MB with one AO3 work URL per line, review the count and tap **Queue downloads**. Preview skips duplicates, works already saved and works you previously deleted.
 
 ## Read several works
 
@@ -58,7 +64,7 @@ Beta 1 is the first daily-use milestone. It keeps the Preview package and separa
 - [x] Reopen the same chapter after a process stop and rotation on Android 15. Preserve the pinned background tab, tab order and visit count in the [emulator rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51769033326).
 - [x] Handle a cancelled or unavailable Save dialog. Retain the previous successful backup timestamp and let the reader retry.
 - [x] Verify import, two transfers of the same reading data, cancellation and retry of Save, export and restoration through the Android 15 document picker. The [signed alpha.8 rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51782982259) checked each copy for database integrity, unchanged story text, local metadata, both notes, the newer chapter and offset, and exactly one copy of each visit.
-- [x] Fix clipped sort and completion options on narrow phones and tablets. The layout change is on the v6 branch for the next build after alpha.8.
+- [x] Fix clipped sort and completion options on narrow phones and tablets in alpha.9.
 - [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
 - [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
 - [ ] Incorporate reader feedback and review the phone and tablet layouts, light and dark themes and large text before freezing the interface.

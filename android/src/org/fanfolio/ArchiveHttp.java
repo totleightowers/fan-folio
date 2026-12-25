@@ -72,9 +72,15 @@ final class ArchiveHttp {
     Page postLink(String key) throws IOException {
         boolean shortcut = key.matches("short:[A-Za-z0-9]{1,32}");
         boolean thread = key.matches("thread:[1-9][0-9]{0,19}");
+        boolean conversation = key.matches("conversation:[1-9][0-9]{0,19}(:[A-Za-z0-9_-]{1,4096})?");
         HttpUrl url;
         if (thread) {
             url = HttpUrl.get("https://api.fxtwitter.com/2/thread/" + key.substring(7));
+        } else if (conversation) {
+            String[] parts = key.split(":");
+            HttpUrl.Builder page = HttpUrl.get("https://api.fxtwitter.com/2/conversation/" + parts[1]).newBuilder();
+            if (parts.length == 3) page.addQueryParameter("cursor", parts[2]);
+            url = page.build();
         } else if (shortcut) {
             url = HttpUrl.get("https://t.co/" + key.substring(6));
         } else if (key.matches("post:[1-9][0-9]{0,19}")) {
@@ -85,7 +91,7 @@ final class ArchiveHttp {
         Request request = new Request.Builder().url(url).build();
         try (Response response = client.newCall(request).execute()) {
             if (shortcut || !response.isSuccessful()) return new Page(response, new byte[0]);
-            return new Page(response, read(response, thread ? 2 * 1024 * 1024 : 512 * 1024));
+            return new Page(response, read(response, thread || conversation ? 2 * 1024 * 1024 : 512 * 1024));
         }
     }
     Page post(String url, String form, String referer) throws IOException { return request(url, form, referer, false); }
