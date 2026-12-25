@@ -2,6 +2,10 @@
 
 ## Try it alongside v3
 
+[Download Preview alpha.6](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.6/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The new icon shows an open book under a gold star.
+
+For a first install, follow these steps.
+
 1. In v3, open **Settings → Library & backup → Back up library**. Keep this file.
 2. Install the preview APK and open **Fan Folio Preview**. Its Android package is `org.fanfolio.v6preview`.
 3. On the first screen, choose **Import your library** and pick the backup. Leave v3 installed. The preview has separate storage, settings and sign-in. The first preview import pauses copied jobs and disables automatic downloads.
@@ -44,13 +48,19 @@ Run `bash android/build.sh` for a local preview and verify the generated package
 
 SQLite holds personal records, including the workspace, chapter anchors, collections, annotations, artwork and daily reading activity. **Transfer preview reading data** merges personal records, visits and newer progress for existing works without replacing stable text, queued downloads or account details. Back up both databases before testing a transfer. Reading preferences are device-local.
 
+## Alpha.6 performance and upgrade checks
+
+On a private 2.5 GB library copy, the median time to the Home reading card fell from 2,249 ms in alpha.5 to 509 ms in alpha.6. Library rows appeared in 106 ms after a tap, down from 130 ms. Chapter text took 195 ms versus 187 ms in alpha.5. These are ten fresh Chromium sessions per build on the local server. Timing ends on the first animation frame with the requested content present. Android startup and a larger library still need measurements on a device.
+
+The [Android 15 upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51698287809) passed with two synthetic libraries. The released alpha.6 APK updated alpha.5 alongside v3.25.0. The emulator displayed each library's own title and preserved chapter text, reading position, visits and the Preview note across cold starts. The test also checked a landscape restart. For the stable upgrade simulation, the runner signed a copy of v3 and a v6 build with a temporary key, updated the copy, and verified both libraries again. This workflow cannot publish a release.
+
 ## Remaining checks before stable
 
 The automated tests exercise the SQLite merge, the native transfer and recovery logic, and the shared interface. Browser tests use a simulated archive connection. Run the device checks with separate backup files, keeping the original v3 installation and library intact.
 
 | Area | Automated coverage | Still to verify on Android |
 | --- | --- | --- |
-| Installation and upgrade | Package identity, signature and preview release workflow | Update Preview in place beside v3. Rehearse the eventual stable upgrade on a disposable copy of v3. |
+| Installation and upgrade | Signed Preview update alongside v3 and simulated stable upgrade on Android 15 | Repeat with a production-sized test library and the final release candidate on a physical device. |
 | Large libraries | Large streamed copies, incomplete files and database merges | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
 | Transfer | Repeated transfers, missing chapters, conflicting places and visits | Transfer between two test copies. Confirm that the newer place wins and text, jobs and sign-in stay intact. |
 | Reading | Tab order, pins, paragraph restoration, private reading and renderer recovery | Test a full Android process stop, low memory, rotation and returning during downloads. Verify that closing Find restores the original place. |
