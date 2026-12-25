@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.6](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.6/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The new icon shows an open book under a gold star.
+[Download Preview alpha.8](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.8/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The new icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -36,6 +36,7 @@ The reader's **⋯** menu offers bookmarks, notes, position history, focus mode 
 ## Browse and customise
 
 - **Explore** starts with your local library. The AO3 tab shows your sign-in state and uses the same request queue as downloads. A countdown appears while AO3 requests are spaced out. Results respect removals and author blocks, including the library rule for collaborations. Changing accounts clears the previous search.
+- Choose **Explore → AO3** to search by title, author, fandom, relationship or word count. Select a completion status and sort by date updated, words, kudos, bookmarks, comments or hits. **More filters** includes characters, additional tags, crossovers, single chapters, kudos and update dates. Previous and Next keep the submitted search until you select **Search AO3** again. **Clear** cancels a queued search and resets the form.
 - Choose **Read** or **Background tab** to save a local copy and open it. Works marked **Saved** reuse the local copy. Background tabs keep your current place until you switch.
 - Use a work’s **⋯ → Choose cover image** to set artwork. Preview stores the resized cover with your library. Choose **Restore illustrated cover** to remove it.
 - Use **Collections** to make shelves. Apply your filters and select **Save collection** for a smart collection. The collection editor controls shelf order, sort and display.
@@ -48,9 +49,25 @@ Run `bash android/build.sh` for a local preview and verify the generated package
 
 SQLite holds personal records, including the workspace, chapter anchors, collections, annotations, artwork and daily reading activity. **Transfer preview reading data** merges personal records, visits and newer progress for existing works without replacing stable text, queued downloads or account details. Back up both databases before testing a transfer. Reading preferences are device-local.
 
-## Alpha.6 performance and upgrade checks
+## Beta 1 checklist
+
+Beta 1 is the first daily-use milestone. It keeps the Preview package and separate library. The stable v3 installation stays in place.
+
+- [x] Queue the reader's independent database queries together and load the chapter with the work. Cover missing chapters, stale navigation, private reading and saved tabs in automated tests.
+- [x] Add completion, advanced filters, sorting, paging and cancellation to Explore. Test account changes and request spacing with simulated AO3 responses.
+- [x] Reopen the same chapter after a process stop and rotation on Android 15. Preserve the pinned background tab, tab order and visit count in the [emulator rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51769033326).
+- [x] Handle a cancelled or unavailable Save dialog. Retain the previous successful backup timestamp and let the reader retry.
+- [x] Verify import, two transfers of the same reading data, cancellation and retry of Save, export and restoration through the Android 15 document picker. The [signed alpha.8 rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51782982259) checked each copy for database integrity, unchanged story text, local metadata, both notes, the newer chapter and offset, and exactly one copy of each visit.
+- [x] Fix clipped sort and completion options on narrow phones and tablets. The layout change is on the v6 branch for the next build after alpha.8.
+- [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
+- [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
+- [ ] Incorporate reader feedback and review the phone and tablet layouts, light and dark themes and large text before freezing the interface.
+
+### Performance and upgrade checks
 
 On a private 2.5 GB library copy, the median time to the Home reading card fell from 2,249 ms in alpha.5 to 509 ms in alpha.6. Library rows appeared in 106 ms after a tap, down from 130 ms. Chapter text took 195 ms versus 187 ms in alpha.5. These are ten fresh Chromium sessions per build on the local server. Timing ends on the first animation frame with the requested content present. Android startup and a larger library still need measurements on a device.
+
+In a separate comparison of alpha.6 and alpha.7, the median time from tapping a book to seeing its first paragraph was 114 ms and 106 ms respectively. Each build ran 12 times in alternating order after warm-up, with a synthetic 30-work library and an 850 × 1080 Chromium viewport. These timings do not measure the Android database bridge.
 
 The [Android 15 upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51698287809) passed with two synthetic libraries. The released alpha.6 APK updated alpha.5 alongside v3.25.0. The emulator displayed each library's own title and preserved chapter text, reading position, visits and the Preview note across cold starts. The test also checked a landscape restart. For the stable upgrade simulation, the runner signed a copy of v3 and a v6 build with a temporary key, updated the copy, and verified both libraries again. This workflow cannot publish a release.
 
@@ -60,10 +77,10 @@ The automated tests exercise the SQLite merge, the native transfer and recovery 
 
 | Area | Automated coverage | Still to verify on Android |
 | --- | --- | --- |
-| Installation and upgrade | Signed Preview update alongside v3 and simulated stable upgrade on Android 15 | Repeat with a production-sized test library and the final release candidate on a physical device. |
-| Large libraries | Large streamed copies, incomplete files and database merges | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
-| Transfer | Repeated transfers, missing chapters, conflicting places and visits | Transfer between two test copies. Confirm that the newer place wins and text, jobs and sign-in stay intact. |
-| Reading | Tab order, pins, paragraph restoration, private reading and renderer recovery | Test a full Android process stop, low memory, rotation and returning during downloads. Verify that closing Find restores the original place. |
+| Installation and upgrade | Signed Preview updates through alpha.8 alongside v3 and simulated stable upgrade on Android 15 | Repeat with a production-sized test library and the final release candidate on a physical device. |
+| Large libraries | 11 GiB simulated stream, incomplete files, database merges and a small Android picker round trip | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
+| Transfer | Repeated transfers, missing chapters, conflicting places and visits, including a two-copy Android 15 test | On a physical device, confirm that queued jobs and the signed-in session survive the transfer. |
+| Reading | Tab order, pins, paragraph restoration, private reading, renderer recovery and Android 15 process restart and rotation | Test low memory, rotation and returning during downloads on a physical device. Verify that closing Find restores the original place. |
 | Covers | Choose, reload, reject a damaged image and reset | Try the system picker, including cancellation and a large photo. |
 | Explore | Signed-in responses, filtering, pagination, background tabs, waiting and account reset | Search while signed in, open a restricted work, check saved offline reading and sign out. |
 
