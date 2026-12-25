@@ -28,18 +28,20 @@ jobs:
         with:
           distribution: temurin
           java-version: '17'
-      - name: Get the three published builds and verify each digest
+      - name: Get the published builds and verify each digest
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh release download v3.25.0 -p fanfolio.apk -O "$RUNNER_TEMP/stable.apk"
           gh release download v6.0.0-alpha.5 -p fanfolio.apk -O "$RUNNER_TEMP/alpha5.apk"
           gh release download v6.0.0-alpha.6 -p fanfolio.apk -O "$RUNNER_TEMP/alpha6.apk"
+          gh release download v6.0.0-alpha.7 -p fanfolio.apk -O "$RUNNER_TEMP/alpha7.apk"
           cd "$RUNNER_TEMP"
           sha256sum -c <<'SUMS'
           f24fdb917221c10555743932f301bdb02b49b1a0d83c2b98d97c7d90d0299765  stable.apk
           2699e8a49e80305cf3cb2d8ea63acf66db793c78be573124ce5fde8043065522  alpha5.apk
           ddf96d4de555e7bf7433c2be20f4bfd65f3848be99a04978175e92576d1b7841  alpha6.apk
+          0220faf606357227ee7955908d413abac12b26bb575f1d2373d489b7571a4e2d  alpha7.apk
           SUMS
       - name: Start a disposable Android 15 emulator
         run: |
@@ -71,3 +73,5 @@ jobs:
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
           bash test/android-upgrade/rehearse.sh
+      - name: Import, transfer twice, export and restore through the Android picker
+        run: python3 -u test/android-upgrade/documents.py
