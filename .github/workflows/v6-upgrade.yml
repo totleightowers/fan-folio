@@ -1,0 +1,73 @@
+name: Android upgrade rehearsal
+
+on:
+  push:
+    branches: [v6]
+    paths:
+      - '.github/workflows/v6-upgrade.yml'
+      - 'test/android-upgrade/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Get the three published builds and verify each digest
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v3.25.0 -p fanfolio.apk -O "$RUNNER_TEMP/stable.apk"
+          gh release download v6.0.0-alpha.5 -p fanfolio.apk -O "$RUNNER_TEMP/alpha5.apk"
+          gh release download v6.0.0-alpha.6 -p fanfolio.apk -O "$RUNNER_TEMP/alpha6.apk"
+          cd "$RUNNER_TEMP"
+          sha256sum -c <<'SUMS'
+          f24fdb917221c10555743932f301bdb02b49b1a0d83c2b98d97c7d90d0299765  stable.apk
+          2699e8a49e80305cf3cb2d8ea63acf66db793c78be573124ce5fde8043065522  alpha5.apk
+          ddf96d4de555e7bf7433c2be20f4bfd65f3848be99a04978175e92576d1b7841  alpha6.apk
+          SUMS
+      - name: Start a disposable Android 15 emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/folio-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$image" emulator 'build-tools;34.0.0' 'platforms;android-34'
+          echo no | avdmanager create avd -n folio-upgrade -k "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd folio-upgrade -port 5554 -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: Simulate the stable upgrade with an ephemeral signing key
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
+          export SDK_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          export KEYSTORE="$RUNNER_TEMP/test.jks"
+          FOLIO_VERSION=6.0.0 OUT="$RUNNER_TEMP/candidate.apk" bash android/build.sh
+          cd "$RUNNER_TEMP"
+          apksigner sign --ks test.jks --ks-pass pass:changeit --out stable-test.apk stable.apk
+      - name: Check isolation, upgrades and cold starts
+        run: |
+          timeout 180 adb wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for attempt in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+          bash test/android-upgrade/rehearse.sh

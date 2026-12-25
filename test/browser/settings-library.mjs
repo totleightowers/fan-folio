@@ -834,7 +834,8 @@ try {
   await page.waitForFunction(() => document.querySelectorAll('#works .work-card').length === 16);
   await page.locator('#works .work-title-link').first().click();
   await page.locator('#preview-library').waitFor({ state: 'visible' });
-  await page.locator('#preview-more').scrollIntoViewIfNeeded();
+  // On tall screens the observer may already have filled the side list.
+  await page.locator('#preview-list').evaluate(list => { list.scrollTop = list.scrollHeight; });
   await page.waitForFunction(() => document.querySelectorAll('#preview-list button').length === 56);
   assert.equal(await page.locator('#preview-more').isVisible(), false);
   assert.match(await page.locator('#preview-count').textContent(), /^56 works$/);
