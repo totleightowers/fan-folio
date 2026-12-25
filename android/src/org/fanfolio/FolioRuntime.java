@@ -285,7 +285,18 @@ public class FolioRuntime extends android.content.ContextWrapper {
     private void startActivityForResult(Intent intent, int request) {
         runOnUiThread(new Runnable() { @Override public void run() {
             MainActivity screen = activity.get();
-            if (screen != null && !screen.isDestroyed()) screen.startActivityForResult(intent, request);
+            // The picker launches on this thread, after the bridge call has returned.
+            try {
+                if (screen != null && !screen.isDestroyed()) {
+                    screen.startActivityForResult(intent, request);
+                    return;
+                }
+            } catch (android.content.ActivityNotFoundException | SecurityException e) {
+                DownloadDiagnostics.failure("picker_unavailable", e);
+            }
+            if (request == PICK_COVER) onActivityResult(request, Activity.RESULT_CANCELED, null);
+            if (pageTrusted) toPage("window.__pickerUnavailable && window.__pickerUnavailable("
+                + (request == SAVE_DATABASE) + ")");
         }});
     }
 
@@ -2719,7 +2730,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
             Intent pick = new Intent(Intent.ACTION_OPEN_DOCUMENT);
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType("*/*");
-            try { startActivityForResult(pick, request); } catch (Exception ignored) {}
+            startActivityForResult(pick, request);
         }
 
         /**
@@ -2747,7 +2758,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
             pick.addCategory(Intent.CATEGORY_OPENABLE);
             pick.setType("*/*");
             pick.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
-            try { startActivityForResult(pick, PICK_EPUBS); } catch (Exception ignored) {}
+            startActivityForResult(pick, PICK_EPUBS);
         }
 
         /** The name of one chosen book, so a job can say what it is reading. */
@@ -2793,7 +2804,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
             save.addCategory(Intent.CATEGORY_OPENABLE);
             save.setType("application/octet-stream");
             save.putExtra(Intent.EXTRA_TITLE, "fanfolio-" + today() + ".db");
-            try { startActivityForResult(save, SAVE_DATABASE); } catch (Exception ignored) {}
+            startActivityForResult(save, SAVE_DATABASE);
         }
 
         /** Bytes on disk, so the page can say what a backup will cost. */
@@ -2990,6 +3001,10 @@ public class FolioRuntime extends android.content.ContextWrapper {
             if (result != Activity.RESULT_OK || data == null || data.getData() == null) {
                 diagnosticsResult(0);
             } else exportDiagnosticsTo(data.getData());
+            return;
+        }
+        if (request == SAVE_DATABASE && (result != Activity.RESULT_OK || data == null || data.getData() == null)) {
+            if (pageTrusted) toPage("window.__backupCancelled && window.__backupCancelled()");
             return;
         }
         if (result != Activity.RESULT_OK || data == null) return;

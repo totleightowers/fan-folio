@@ -206,6 +206,27 @@ try {
   assert.match(await page.innerText('#ff-archive-account'), /Public works/);
   assert.equal(await page.innerText('#ff-online'), '');
   assert.equal(await page.inputValue('#ff-archive [name=query]'), '');
+  // The native fixture leaves the system picker pending until we deliver its result.
+  await page.evaluate(() => {
+    localStorage.setItem('archive.backup', JSON.stringify({ at: 1770000000000 }));
+    document.querySelector('#backup').click();
+  });
+  assert.equal(await page.locator('#backup.is-busy').count(), 1);
+  await page.evaluate(() => window.__backupCancelled());
+  assert.equal(await page.locator('#backup.is-busy').count(), 0);
+  assert.match(await page.textContent('#backup-state'), /Backup cancelled.*Last backed up/);
+  await page.evaluate(() => {
+    document.querySelector('#backup').click();
+    window.__pickerUnavailable(true);
+  });
+  assert.equal(await page.locator('#backup.is-busy').count(), 0);
+  assert.match(await page.textContent('#backup-state'), /file picker/);
+  assert.equal(await page.evaluate(() => JSON.parse(localStorage.getItem('archive.backup')).at), 1770000000000);
+  await page.evaluate(() => {
+    document.querySelector('#backup').click();
+    window.__backupDone();
+  });
+  assert.match(await page.textContent('#backup-state'), /Backed up/);
   assert.deepEqual(errors, []);
   console.log('Signed-in AO3 fixture, filtering, paging, background tabs and account reset passed');
 } catch (e) {

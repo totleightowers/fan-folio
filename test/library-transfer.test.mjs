@@ -46,3 +46,12 @@ test('first import verifies, migrates and checkpoints the copy before installing
   }
   assert.doesNotMatch(body, /web\.reload|toPage\(|db == null \|\| !databaseFile/);
 });
+
+test('Android reports a cancelled Save dialog before dropping empty activity results', () => {
+  const code = nativeSource();
+  const picker = code.slice(code.indexOf('    void onActivityResult'), code.indexOf('    private void startTransfer'));
+  assert.match(picker, /request == SAVE_DATABASE && \(result != Activity.RESULT_OK \|\| data == null \|\| data.getData\(\) == null\)/);
+  assert.ok(picker.indexOf('__backupCancelled') > 0);
+  assert.ok(picker.indexOf('__backupCancelled') < picker.indexOf('if (result != Activity.RESULT_OK || data == null) return;'));
+  assert.match(code, /ActivityNotFoundException \| SecurityException[\s\S]*?__pickerUnavailable/);
+});

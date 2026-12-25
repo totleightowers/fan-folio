@@ -2016,6 +2016,19 @@ $('#backup').onclick = () => {
    a browser means it was not allowed to look. */
 window.__noBrowser = () => toast('No browser available to open the archive');
 
+function endBackupPicker(message) {
+  $('#backup').classList.remove('is-busy');
+  const state = $('#backup-state');
+  const previous = load('archive.backup', {}).at;
+  state.hidden = false;
+  state.textContent = previous ? message + ' Last backed up ' + new Date(previous).toLocaleString() : message;
+}
+window.__backupCancelled = () => endBackupPicker('Backup cancelled.');
+window.__pickerUnavailable = (saving) => {
+  const message = 'Android could not open the file picker.';
+  if (saving) endBackupPicker(message);
+  else toast(message);
+};
 window.__backupDone = () => {
   save('archive.backup', { at: Date.now() });
   $('#backup').classList.remove('is-busy');
