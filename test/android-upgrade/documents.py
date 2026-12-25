@@ -60,7 +60,7 @@ def tap(text):
 def prepare(name, incoming):
     path = ROOT / name
     subprocess.run([sys.executable, FIXTURE, "seed", path, "Other library" if incoming else "Original shelf",
-                    ROOT / "alpha7.apk"], check=True)
+                    ROOT / "alpha8.apk"], check=True)
     db = sqlite3.connect(path)
     if incoming:
         db.execute("UPDATE reading SET chapter=1,offset=456,chapters_read=0,updated_at='2026-02-01'")
@@ -117,7 +117,10 @@ if __name__ == "__main__":
             and shell("getprop", "ro.kernel.qemu") == "1"
             and adb("emu", "avd", "name").splitlines()[0] == "folio-upgrade"):
         sys.exit("This test only runs on the dedicated disposable emulator")
-    adb("install", "-r", "-g", str(ROOT / "alpha7.apk"))
+    adb("root")
+    adb("wait-for-device")
+    shell("input", "keyevent", "82")
+    adb("install", "-r", "-g", str(ROOT / "alpha8.apk"))
     shell("wm", "size", "1400x2400")
     shell("wm", "density", "240")
     prepare("shelf.db", False)
@@ -130,6 +133,12 @@ if __name__ == "__main__":
         find("Original shelf")
     settings()
     tap("Back up library")
+    find("Save")
+    shell("input", "keyevent", "KEYCODE_BACK")
+    if any(text.casefold() == 'save' for text, _ in screen()):
+        shell("input", "keyevent", "KEYCODE_BACK")
+    find("Backup cancelled.")
+    tap("Back up library")
     tap("Save")
     find("Backed up.")
     backup = shell("ls /sdcard/Download/fanfolio-*.db")
@@ -138,5 +147,8 @@ if __name__ == "__main__":
     verify(ROOT / "export.db")
     start_fresh(Path(backup).name)
     shell("am", "force-stop", PREVIEW)
-    adb("pull", "/data/user/0/" + PREVIEW + "/files", str(ROOT / "restored"))
-    verify(ROOT / "restored/archive.db")
+    source = "/data/user/0/" + PREVIEW + "/files/archive.db"
+    adb("pull", source, str(ROOT / "restored.db"))
+    if shell("test -s " + source + "-wal && echo yes || echo no") == "yes":
+        adb("pull", source + "-wal", str(ROOT / "restored.db-wal"))
+    verify(ROOT / "restored.db")

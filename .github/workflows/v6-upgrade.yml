@@ -13,6 +13,10 @@ permissions:
 
 jobs:
   upgrade:
+    strategy:
+      fail-fast: false
+      matrix:
+        check: [upgrade, documents]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -36,12 +40,14 @@ jobs:
           gh release download v6.0.0-alpha.5 -p fanfolio.apk -O "$RUNNER_TEMP/alpha5.apk"
           gh release download v6.0.0-alpha.6 -p fanfolio.apk -O "$RUNNER_TEMP/alpha6.apk"
           gh release download v6.0.0-alpha.7 -p fanfolio.apk -O "$RUNNER_TEMP/alpha7.apk"
+          gh release download v6.0.0-alpha.8 -p fanfolio.apk -O "$RUNNER_TEMP/alpha8.apk"
           cd "$RUNNER_TEMP"
           sha256sum -c <<'SUMS'
           f24fdb917221c10555743932f301bdb02b49b1a0d83c2b98d97c7d90d0299765  stable.apk
           2699e8a49e80305cf3cb2d8ea63acf66db793c78be573124ce5fde8043065522  alpha5.apk
           ddf96d4de555e7bf7433c2be20f4bfd65f3848be99a04978175e92576d1b7841  alpha6.apk
           0220faf606357227ee7955908d413abac12b26bb575f1d2373d489b7571a4e2d  alpha7.apk
+          fe7a6424f060997916a9c2e8bbbf1761812f7b2f85e4f9826a2f19d8cda58439  alpha8.apk
           SUMS
       - name: Start a disposable Android 15 emulator
         run: |
@@ -57,6 +63,7 @@ jobs:
           "$ANDROID_HOME/emulator/emulator" -avd folio-upgrade -port 5554 -no-window -no-audio \
             -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
       - name: Simulate the stable upgrade with an ephemeral signing key
+        if: matrix.check == 'upgrade'
         run: |
           export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
           export SDK_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
@@ -64,7 +71,7 @@ jobs:
           FOLIO_VERSION=6.0.0 OUT="$RUNNER_TEMP/candidate.apk" bash android/build.sh
           cd "$RUNNER_TEMP"
           apksigner sign --ks test.jks --ks-pass pass:changeit --out stable-test.apk stable.apk
-      - name: Check isolation, upgrades and cold starts
+      - name: Wait for the emulator
         run: |
           timeout 180 adb wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
           for attempt in {1..90}; do
@@ -72,6 +79,9 @@ jobs:
             sleep 2
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-          bash test/android-upgrade/rehearse.sh
+      - name: Check isolation, upgrades and cold starts
+        if: matrix.check == 'upgrade'
+        run: bash test/android-upgrade/rehearse.sh
       - name: Import, transfer twice, export and restore through the Android picker
+        if: matrix.check == 'documents'
         run: python3 -u test/android-upgrade/documents.py

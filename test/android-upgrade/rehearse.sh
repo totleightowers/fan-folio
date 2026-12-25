@@ -36,8 +36,12 @@ check_library() {
   local snapshot
   snapshot=$(mktemp -d)
   # Pull the WAL alongside the database if the process stopped before checkpointing.
-  adb pull "/data/user/0/$package/files" "$snapshot/"
-  python3 "$fixture" "${4:-check}" "$snapshot/files/archive.db" "$title" "$version"
+  local source="/data/user/0/$package/files/archive.db"
+  adb pull "$source" "$snapshot/archive.db"
+  if adb shell test -s "$source-wal"; then
+    adb pull "$source-wal" "$snapshot/archive.db-wal"
+  fi
+  python3 "$fixture" "${4:-check}" "$snapshot/archive.db" "$title" "$version"
 }
 
 open_screen() {
@@ -66,8 +70,10 @@ check_library "$stable" 'Stable Harbour' v3
 open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 
-# Use both original signed prereleases for the real Preview update.
+# Use the original signed prereleases for the real Preview update.
 adb install -r -g alpha6.apk
+adb install -r -g alpha7.apk
+adb install -r -g alpha8.apk
 open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 check_library "$stable" 'Stable Harbour' v3
