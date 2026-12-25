@@ -19,12 +19,14 @@ adb logcat -c
 
 seed_library() {
   local package=$1 title=$2 apk=$3 base="/data/user/0/$1"
-  python3 "$fixture" seed "$package.db" "$title" "$apk"
+  local library
+  library="$(mktemp -d)/archive.db"
+  python3 "$fixture" seed "$library" "$title" "$apk"
   local uid
   uid=$(adb shell stat -c %u "$base" | tr -d '\r')
   [[ $uid =~ ^[0-9]+$ && "$uid" -ge 10000 ]]
   adb shell "test ! -e $base/files/archive.db && mkdir -p $base/files"
-  adb push "$package.db" "$base/files/archive.db"
+  adb push "$library" "$base/files/archive.db"
   adb shell "chown $uid:$uid $base/files $base/files/archive.db && restorecon -RF $base/files"
 }
 
@@ -35,16 +37,16 @@ check_library() {
   snapshot=$(mktemp -d)
   # Pull the WAL alongside the database if the process stopped before checkpointing.
   adb pull "/data/user/0/$package/files" "$snapshot/"
-  python3 "$fixture" check "$snapshot/files/archive.db" "$title" "$version"
+  python3 "$fixture" "${4:-check}" "$snapshot/files/archive.db" "$title" "$version"
 }
 
-open_home() {
+open_screen() {
   local package=$1 title=$2
   adb shell am start -W -n "$package/org.fanfolio.MainActivity"
   for attempt in {1..12}; do
     if timeout 12 adb shell uiautomator dump /data/local/tmp/folio.xml &&
        adb shell cat /data/local/tmp/folio.xml >screen.xml && grep -Fq "$title" screen.xml; then
-      echo "Home displays $title"
+      echo "Screen displays $title"
       return
     fi
     sleep 1
@@ -59,22 +61,37 @@ adb install -g stable-test.apk
 adb install -g alpha5.apk
 seed_library "$stable" 'Stable Harbour' stable-test.apk
 seed_library "$preview" 'Preview Orchard' alpha5.apk
-open_home "$stable" 'Stable Harbour'
+open_screen "$stable" 'Stable Harbour'
 check_library "$stable" 'Stable Harbour' v3
-open_home "$preview" 'Preview Orchard'
+open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 
 # Use both original signed prereleases for the real Preview update.
 adb install -r -g alpha6.apk
-open_home "$preview" 'Preview Orchard'
+open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 check_library "$stable" 'Stable Harbour' v3
 adb shell wm user-rotation lock 1
-open_home "$preview" 'Preview Orchard'
+open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 adb shell wm user-rotation free
 
 adb install -r -g candidate.apk
-open_home "$stable" 'Stable Harbour'
+open_screen "$stable" 'Stable Harbour'
 check_library "$stable" 'Stable Harbour' v6
 check_library "$preview" 'Preview Orchard' v6
+
+# Reuse only the disposable candidate's package for an active reader session.
+# The previously checked Preview remains installed with its own independent data.
+adb shell pm clear "$stable"
+seed_library "$stable" 'Recovery Bay' candidate.apk
+open_screen "$stable" 'The second lantern is lit'
+adb shell wm user-rotation lock 1
+sleep 2
+open_screen "$stable" 'The second lantern is lit'
+adb shell input keyevent KEYCODE_HOME
+sleep 1
+check_library "$stable" 'Recovery Bay' v6 workspace
+adb shell wm user-rotation free
+open_screen "$stable" 'The second lantern is lit'
+check_library "$stable" 'Recovery Bay' v6 workspace
