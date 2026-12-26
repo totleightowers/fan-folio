@@ -1,0 +1,143 @@
+"""Run only in the fresh CI emulator, with the offline APK from build.sh."""
+import json
+import os
+from pathlib import Path
+import sqlite3
+import subprocess
+import sys
+import time
+
+PACKAGE = "org.fanfolio.v6preview"
+BASE = "/data/user/0/" + PACKAGE
+FILES = BASE + "/files"
+ROOT = Path(os.environ["RUNNER_TEMP"])
+LIBRARY = Path(__file__).resolve().parents[1] / "android-upgrade/library.py"
+SCENARIO = sys.argv[1]
+
+
+def adb(*args, check=True):
+    return subprocess.run(["adb", *args], check=check, text=True, stdout=subprocess.PIPE,
+                          stderr=subprocess.STDOUT, timeout=30).stdout.strip()
+
+
+def shell(*args, **kwargs):
+    return adb("shell", *args, **kwargs)
+
+
+def events():
+    lines = shell("cat", FILES + "/download-diagnostics/current.jsonl", check=False)
+    return [json.loads(line) for line in lines.splitlines() if line.startswith("{") and line.endswith("}")]
+
+
+def wait(event, timeout=75, after=0, **fields):
+    deadline = time.monotonic() + timeout
+    while time.monotonic() < deadline:
+        records = events()
+        for i, record in enumerate(records[after:], start=after):
+            if record["event"] == event and all(record["data"].get(k) == v for k, v in fields.items()):
+                print("Observed", event, fields, "pid", record["pid"], flush=True)
+                return i + 1
+        time.sleep(1)
+    raise AssertionError((event, fields, "not seen after", after))
+
+
+def start_reader():
+    shell("am", "start", "-W", "-n", PACKAGE + "/org.fanfolio.MainActivity")
+    for attempt in range(6):
+        shell("uiautomator", "dump", "/data/local/tmp/reader.xml", check=False)
+        if "The second lantern is lit" in shell("cat", "/data/local/tmp/reader.xml", check=False):
+            print("Reader displays the saved second chapter", flush=True)
+            return
+    raise AssertionError("Active chapter missing")
+
+
+def install():
+    if not (os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("ANDROID_SERIAL") == "emulator-5554"
+            and shell("getprop", "ro.kernel.qemu") == "1" and adb("emu", "avd", "name").splitlines()[0] == "folio-background"
+            and SCENARIO in ("renderer", "process")):
+        sys.exit("Dedicated offline emulator required")
+    adb("root")
+    adb("wait-for-device")
+    shell("input", "keyevent", "82")
+    apk = ROOT / "offline.apk"
+    adb("install", "-g", str(apk))
+    path = ROOT / "seed.db"
+    subprocess.run([sys.executable, LIBRARY, "seed", path, "Recovery Bay", apk], check=True)
+    db = sqlite3.connect(path)
+    queue = [{"author": "Fixture", "part": "works", "state": "running", "workIds": ["1", "2"],
+              "total": 2, "open": False, "historyComplete": True}]
+    db.execute("INSERT INTO meta VALUES ('queue',?)", (json.dumps(queue),))
+    db.commit()
+    db.close()
+    uid = int(shell("stat", "-c", "%u", BASE))
+    assert uid >= 10000
+    shell("mkdir", "-p", FILES)
+    adb("push", str(path), FILES + "/archive.db")
+    shell("touch", FILES + "/" + SCENARIO)
+    shell("chown", "-R", f"{uid}:{uid}", FILES)
+    shell("restorecon", "-RF", FILES)
+
+
+def verify():
+    snapshot = ROOT / "result.db"
+    shell("am", "force-stop", PACKAGE)
+    adb("pull", FILES + "/archive.db", str(snapshot))
+    if shell("test -s " + FILES + "/archive.db-wal && echo yes || echo no") == "yes":
+        adb("pull", FILES + "/archive.db-wal", str(snapshot) + "-wal")
+    db = sqlite3.connect(snapshot.as_uri() + "?mode=ro", uri=True)
+    assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+    job, = json.loads(db.execute("SELECT value FROM meta WHERE key='queue'").fetchone()[0])
+    print("Persisted job", job)
+    assert job["state"] == "done" and job["added"] == 2 and not job.get("failed")
+    assert not job.get("workIds")
+    saved = db.execute("SELECT work_id,number,text FROM chapters WHERE work_id IN ('1','2') ORDER BY work_id").fetchall()
+    assert saved == [("1", 1, "Saved chapter 1."), ("2", 1, "Saved chapter 2.")], saved
+    assert db.execute("SELECT count(*) FROM chapter_versions").fetchone() == (0,)
+    db.close()
+    subprocess.run([sys.executable, LIBRARY, "workspace", snapshot, "Recovery Bay"], check=True)
+
+
+def run():
+    start_reader()
+    wait("foreground_started", paused=False)
+    wait("wake_acquired", held=True)
+    wait("fixture_request", number=1)
+    shell("am", "send-trim-memory", PACKAGE, "RUNNING_CRITICAL")
+    wait("trim_memory", 10, level=15)
+    shell("input", "keyevent", "KEYCODE_HOME")
+    stopped = wait("activity_stop", 15)
+    shell("am", "send-trim-memory", PACKAGE, "COMPLETE")
+    wait("trim_memory", 10, level=80)
+    shell("touch", FILES + "/proceed")
+    first = wait("queue_progress", 30, stopped, added=1)
+    second = wait("fixture_request", 165, first, number=2)
+    if SCENARIO == "renderer":
+        wait("fixture_renderer_termination", 15, second, requested=True)
+        lost = wait("renderer_gone", 15, second)
+    else:
+        wait("fixture_process_exit", 10, second)
+        lost = wait("service_command", 65, second, restart=True)
+    wait("js_ready", 60, lost)
+    final = wait("queue_progress", 165, lost, added=2)
+    wait("wake_released", 35, final)
+    wait("service_destroy", 35, final)
+    journal = events()
+    assert not any(r["event"] == "activity_resume" for r in journal[stopped:])
+    assert not any(r["event"] in ("fixture_unexpected_request", "uncaught_exception", "watchdog_interrupted",
+                                  "js_error", "js_rejection") for r in journal)
+    requests = [r["data"]["number"] for r in journal if r["event"] == "fixture_request"]
+    assert requests == [1, 2, 2], requests
+    assert (journal[first - 1]["pid"] != journal[final - 1]["pid"]) == (SCENARIO == "process")
+    print("Both works completed in background. Only the interrupted request repeated.")
+    start_reader()
+    verify()
+
+
+install()
+try:
+    run()
+except Exception:
+    for item in events()[-80:]:
+        print(item["event"], item["pid"], item["data"])
+    print(shell("logcat", "-b", "crash", "-d", "-t", "40", check=False))
+    raise

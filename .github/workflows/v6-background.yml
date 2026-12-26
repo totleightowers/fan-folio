@@ -1,0 +1,62 @@
+name: Android background recovery
+
+on:
+  push:
+    branches: [v6]
+    paths:
+      - '.github/workflows/v6-background.yml'
+      - 'test/android-background/**'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  background:
+    strategy:
+      fail-fast: false
+      matrix:
+        loss: [renderer, process]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      ANDROID_SERIAL: emulator-5554
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce
+        with:
+          node-version: '22'
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Start a disposable Android 15 emulator
+        run: |
+          sudo chmod 666 /dev/kvm
+          export ANDROID_AVD_HOME="$RUNNER_TEMP/folio-avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "ANDROID_AVD_HOME=$ANDROID_AVD_HOME" >> "$GITHUB_ENV"
+          echo "$ANDROID_HOME/platform-tools" >> "$GITHUB_PATH"
+          export PATH="$ANDROID_HOME/cmdline-tools/latest/bin:$PATH"
+          image='system-images;android-35;google_apis;x86_64'
+          sdkmanager "$image" emulator 'build-tools;34.0.0' 'platforms;android-34'
+          echo no | avdmanager create avd -n folio-background -k "$image"
+          "$ANDROID_HOME/emulator/emulator" -avd folio-background -port 5554 -no-window -no-audio \
+            -no-boot-anim -gpu swiftshader_indirect -no-snapshot > "$RUNNER_TEMP/emulator.log" 2>&1 &
+      - name: Build a throwaway Preview with the offline archive fixture
+        run: |
+          export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
+          export SDK_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          bash test/android-background/build.sh
+      - name: Wait for the emulator
+        run: |
+          timeout 180 adb wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
+          for attempt in {1..90}; do
+            if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
+            sleep 2
+          done
+          test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
+      - name: Exercise memory pressure and background recovery
+        run: python3 -u test/android-background/scenario.py "${{ matrix.loss }}"
