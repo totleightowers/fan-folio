@@ -51,7 +51,7 @@ jobs:
           flutter build apk --release --build-name="${GITHUB_REF_NAME#v}" --build-number="$(git rev-list --count HEAD)"
           cp build/app/outputs/flutter-apk/app-release.apk ../../fanfolio-preview.apk
       - name: Publish alpha alongside stable v3
-        uses: softprops/action-gh-release@88b783939ccdbabad21b9a37510aed7fad5f2e60 # v3.0.5
+        uses: softprops/action-gh-release@76df9a0d4636bcedaa4271df5a97749b18adabf5 # v3.0.6
         with:
           files: fanfolio-preview.apk
           prerelease: true
