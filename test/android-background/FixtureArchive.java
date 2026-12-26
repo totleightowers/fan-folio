@@ -35,11 +35,11 @@ final class FixtureArchive implements Interceptor {
         } else if (new File(dir, "interrupted").createNewFile()) {
             // Record one intervention across process restarts, before any body is returned.
             if (new File(dir, "renderer").exists()) {
-                view.post(() -> {
+                view.post(new Runnable() { @Override public void run() {
                     WebViewRenderProcess process = view.getWebViewRenderProcess();
                     boolean requested = process != null && process.terminate();
                     DownloadDiagnostics.event("fixture_renderer_termination", "requested", requested);
-                });
+                }});
                 sleep(5000);
             } else {
                 DownloadDiagnostics.event("fixture_process_exit");
