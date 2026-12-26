@@ -65,6 +65,7 @@ Beta 1 is the first daily-use milestone. It keeps the Preview package and separa
 - [x] Handle a cancelled or unavailable Save dialog. Retain the previous successful backup timestamp and let the reader retry.
 - [x] Verify import, two transfers of the same reading data, cancellation and retry of Save, export and restoration through the Android 15 document picker. The [signed alpha.8 rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51782982259) checked each copy for database integrity, unchanged story text, local metadata, both notes, the newer chapter and offset, and exactly one copy of each visit.
 - [x] Fix clipped sort and completion options on narrow phones and tablets in alpha.9.
+- [x] Verify [background download recovery on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/51957763966) after a critical memory warning and either WebView renderer loss or app process death.
 - [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
 - [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
 - [ ] Incorporate reader feedback and review the phone and tablet layouts, light and dark themes and large text before freezing the interface.
@@ -76,6 +77,12 @@ On a private 2.5 GB library copy, the median time to the Home reading card fell 
 In a separate comparison of alpha.6 and alpha.7, the median time from tapping a book to seeing its first paragraph was 114 ms and 106 ms respectively. Each build ran 12 times in alternating order after warm-up, with a synthetic 30-work library and an 850 × 1080 Chromium viewport. These timings do not measure the Android database bridge.
 
 The [Android 15 upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51698287809) passed with two synthetic libraries. The released alpha.6 APK updated alpha.5 alongside v3.25.0. The emulator displayed each library's own title and preserved chapter text, reading position, visits and the Preview note across cold starts. The test also checked a landscape restart. For the stable upgrade simulation, the runner signed a copy of v3 and a v6 build with a temporary key, updated the copy, and verified both libraries again. This workflow cannot publish a release.
+
+### Background downloads
+
+Two fresh Android 15 emulators each started a two-story download with chapter 2 open in the reader. The test sent a critical memory warning, pressed Home and terminated either the WebView renderer or the app process during the second request. Both queues finished in the background. Only the interrupted request repeated. The service released its wake lock and stopped. Both databases passed integrity checks, with the two expected chapters, no duplicate versions and the original reading visit. Reopening restored chapter 2, tab order and the pinned tab.
+
+The workflow builds a temporary APK with an offline HTTP interceptor for synthetic stories. The download queue, Android service and SQLite storage run as usual. The test injects the warning and interruptions. Actual memory exhaustion, battery restrictions and the 11 GB library still need device testing.
 
 ## Remaining checks before stable
 
