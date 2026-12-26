@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.9](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.9/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download Preview alpha.10](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.10/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -25,7 +25,9 @@ A full library merge keeps reading positions already on this device. **Transfer 
 
 ## Import recommendations
 
-Share a public X/Twitter post to Preview or paste its link under **+ → Add link**. Alpha.9 checks AO3 links in public quotes and pages through the author's replies when a list branches. It follows linked threads up to four levels deep. The scan uses FxEmbed and can stop after 100 thread checks, including reply pages, or 256 short links. Downloads flags partial results. For a large index, you can also share a particular subthread to give it a fresh scan.
+Share a public X/Twitter post to Preview or paste its link under **+ → Add link**. Alpha.10 removes the 100-check limit for threads and reply pages. Preview uses FxEmbed to collect AO3 links in public quotes and read the author's replies when a list branches. It follows linked threads through level four and continues through level six for the original author's nested lists. The shared thread counts as level one.
+
+Large lists can take time. You can pause or stop a scan in Downloads. Downloads flags partial results if posts are unavailable, a service limits requests or more than 256 t.co links need expanding. To revisit a list scanned on an older build, share the post again. Preview skips works you already have.
 
 If you have a plain text list, choose **+ → Import AO3 links**. Select a file up to 1 MB with one AO3 work URL per line, review the count and tap **Queue downloads**. Preview skips duplicates, works already saved and works you previously deleted.
 

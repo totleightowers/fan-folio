@@ -42,7 +42,7 @@ function threadPosts(data, id) {
   const posts = (Array.isArray(data.thread) ? data.thread : [])
     .filter(post => publicPost(post) && post.author.id === data.status.author.id);
   if (!posts.some(post => post.id === id)) posts.unshift(data.status);
-  return { posts: posts.map(postInfo), status: data.status };
+  return { posts: posts.map(postInfo), status: postInfo(data.status) };
 }
 
 function postInfo(post) {
@@ -50,15 +50,26 @@ function postInfo(post) {
   const links = Array.isArray(facets)
     ? facets.filter(f => f?.type === 'url').map(f => f.replacement || f.original)
     : String(post.text ?? '').match(/https?:\/\/[^\s<>"']+/gi) ?? [];
-  return { id: post.id, links, replies: post.replies, quote: post.quote };
+  return {
+    id: post.id, authorId: post.author.id,
+    handle: String(post.author.screen_name || '').toLowerCase(),
+    links, replies: post.replies, replyingTo: post.replying_to, quote: post.quote,
+  };
 }
 
-const LEVELS = 4, MAX_THREADS = 100, MAX_SHORT_LINKS = 256;
+const LINK_LEVELS = 4, AUTHOR_LEVELS = 6, MAX_SHORT_LINKS = 256;
 
 export async function postWorks(postId, { request, resolveChapter, resolveSeries, onProgress }) {
   const ids = new Set(), targets = new Set(), visited = new Set(), shortcuts = new Set();
   const limited = new Set();
-  let failed = 0, incomplete = false, lookups = 0;
+  let failed = 0, incomplete = false, lookups = 0, root;
+
+  function found(id, batch) {
+    if (ids.has(id)) return;
+    ids.add(id);
+    batch.push(id);
+  }
+
   async function lookup(key) {
     const service = key.startsWith('conversation:') ? 'thread' : key.split(':')[0];
     if (limited.has(service)) return { status: 429 };
@@ -70,11 +81,10 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
   function enqueue(next, id, quote = null) {
     if (!next || !id || visited.has(id)) return;
     if (next.has(id) && !quote) return;
-    if (!next.has(id) && next.size >= MAX_THREADS) { incomplete = true; return; }
     next.set(id, quote);
   }
 
-  async function collect(link, next) {
+  async function collect(link, level, next, batch) {
     let url = webUrl(link);
     if (url?.hostname === 't.co' && /^\/[a-zA-Z0-9]{1,32}$/.test(url.pathname)) {
       if (shortcuts.has(url.pathname)) return;
@@ -86,7 +96,11 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
     }
     if (!url) return;
     if (!AO3_HOSTS.has(url.hostname)) {
-      enqueue(next, postIdFrom(url.href));
+      // Beyond the usual link depth only continue the shared author's
+      // own index. Check the returned author ID too, since URLs can lie.
+      if (level < LINK_LEVELS || url.pathname.split('/')[1].toLowerCase() === root?.handle) {
+        enqueue(next, postIdFrom(url.href));
+      }
       return;
     }
     if (!/^\/(?:collections\/[^/]+\/)?(?:works|chapters|series|downloads)\/\d+/.test(url.pathname)) return;
@@ -94,52 +108,55 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
     const key = JSON.stringify(target);
     if (targets.has(key)) return;
     targets.add(key);
-    if (target.kind === 'work') ids.add(target.workId);
-    if (target.kind === 'chapter') ids.add(await resolveChapter(target.chapterId));
-    if (target.kind === 'series') for (const id of await resolveSeries(target.seriesId)) ids.add(id);
+    if (target.kind === 'work') found(target.workId, batch);
+    if (target.kind === 'chapter') found(await resolveChapter(target.chapterId), batch);
+    if (target.kind === 'series') for (const id of await resolveSeries(target.seriesId)) found(id, batch);
   }
 
-  async function read(id, quote) {
+  async function read(id, quote, level) {
     // A complete standalone quote needs no second network request.
-    if (quote?.replies === 0 && !quote.replying_to) return { posts: [postInfo(quote)] };
+    if (quote?.replies === 0 && !quote.replyingTo) return { posts: [quote] };
     try {
       const result = await lookup('thread:' + id);
       const page = result.ok && threadPosts(JSON.parse(await result.text()), id);
       if (page) return page;
     } catch { /* The public thread service may be unavailable. */ }
     incomplete = true;
-    if (quote) return { posts: [postInfo(quote)] };
+    // Even if /thread failed, a validated quote can identify the author
+    // and anchor a separate conversation lookup for sibling replies.
+    if (quote) return { posts: [quote], status: quote };
+    if (level > LINK_LEVELS) throw new Error('Could not verify the linked author.');
     return { posts: [{ id, links: await embedLinks(id, lookup) }] };
   }
 
   async function scan(posts, level, next) {
-    const before = ids.size;
+    const batch = [];
     for (const post of posts) {
       if (visited.has(post.id)) continue;
       visited.add(post.id);
       const links = [...post.links];
       if (publicPost(post.quote)) {
-        // The recommendation itself is often already embedded, even at
-        // the depth limit. Only opening its thread costs another level.
-        enqueue(next, post.quote.id, post.quote);
-        for (const link of postInfo(post.quote).links) {
+        // Keep only the fields needed to walk the quote, not its media
+        // or the account profile for every entry in a large list.
+        const quote = postInfo(post.quote);
+        if (level < LINK_LEVELS || quote.authorId === root?.authorId) enqueue(next, quote.id, quote);
+        for (const link of quote.links) {
           if (AO3_HOSTS.has(webUrl(link)?.hostname)) links.push(link);
         }
       }
       for (const link of links) {
-        try { await collect(link, next); } catch { failed++; }
+        try { await collect(link, level, next, batch); } catch { failed++; }
       }
     }
-    await onProgress?.({ level, checked: lookups, workIds: [...ids].slice(before) });
+    await onProgress?.({ level, checked: lookups, workIds: batch });
   }
 
   // The thread endpoint follows one chain. Authors also post whole lists
   // as sibling replies to a single status. Page those at the same level.
   async function siblings(status, level, next) {
     const seen = new Set(), cursors = new Set();
-    let cursor = '';
+    let cursor = '', authorReplies = 0;
     do {
-      if (lookups >= MAX_THREADS) { incomplete = true; return; }
       lookups++;
       let data;
       try {
@@ -150,16 +167,23 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
       if (cursor && data?.code === 200 && data.status === null
           && Array.isArray(data.replies) && !data.replies.length) return;
       if (data?.code !== 200 || !publicPost(data.status) || data.status.id !== status.id
-          || data.status.author.id !== status.author.id || !Array.isArray(data.replies)) {
+          || data.status.author.id !== status.authorId || !Array.isArray(data.replies)) {
         incomplete = true;
         return;
       }
-      const replies = data.replies.filter(p => publicPost(p) && p.author.id === status.author.id);
+      // A page of other people's replies can precede another author page.
+      // Count unique posts for pagination, but only scan the author's links.
       const before = seen.size;
-      for (const post of replies) seen.add(post.id);
-      await scan(replies.map(postInfo), level, next);
+      const replies = [];
+      for (const post of data.replies) {
+        if (!publicPost(post) || seen.has(post.id)) continue;
+        seen.add(post.id);
+        if (post.author.id === status.authorId) replies.push(postInfo(post));
+      }
+      authorReplies += replies.length;
+      await scan(replies, level, next);
       cursor = data.cursor?.bottom;
-      if (!cursor || seen.size >= status.replies) return;
+      if (!cursor || authorReplies >= status.replies) return;
       if (seen.size === before || typeof cursor !== 'string' || !/^[A-Za-z0-9_-]{1,4096}$/.test(cursor)
           || cursors.has(cursor)) {
         incomplete = true;
@@ -169,42 +193,47 @@ export async function postWorks(postId, { request, resolveChapter, resolveSeries
     } while (cursor);
   }
 
-  // Links from extra replies can outnumber the entire index. Read the
-  // main chains breadth first, then expand those extra links at their
-  // original levels with whatever remains of the same request budget.
-  const levels = () => Array.from({ length: LEVELS }, () => new Map());
-  const primary = levels(), supplemental = levels();
-  primary[0].set(postId, null);
-  for (const queue of [primary, supplemental]) {
-    for (const [index, current] of queue.entries()) {
-      const next = queue[index + 1];
-      for (const [id, quote] of current) {
-        if (visited.has(id)) continue;
-        let cursor = id;
-        do {
-          if (lookups >= MAX_THREADS) { incomplete = true; break; }
-          lookups++;
-          let page;
-          try { page = await read(cursor, cursor === id ? quote : null); }
-          catch (error) {
-            if (cursor === postId) throw error;
-            visited.add(cursor);
-            failed++;
-            break;
-          }
-          const { posts, status } = page;
-          const last = posts.at(-1);
-          // A long chain can repeat the prefix on its continuation page.
-          const resume = posts.length >= 31 && last.replies > 0 && !visited.has(last.id)
-            && last.id !== cursor;
-          await scan(posts, index + 1, next);
-          if (status?.replies > 1 && (last.id !== status.id || posts.length === 1)) {
-            await siblings(status, index + 1, supplemental[index + 1]);
-          }
-          cursor = resume ? last.id : null;
-        } while (cursor);
+  // Process a whole level before advancing so the shortest route to a
+  // shared list wins. Release queued quotes as we go on large indexes.
+  let current = new Map([[postId, null]]);
+  for (let level = 1; current?.size; level++) {
+    const next = level < AUTHOR_LEVELS ? new Map() : null;
+    for (const [id, quote] of current) {
+      current.delete(id);
+      if (visited.has(id)) continue;
+      // A standalone quote's AO3 links were collected on the parent
+      // page. A quote with replies can itself start another list.
+      if (quote?.replies === 0 && !quote.replyingTo && !quote.quote
+          && quote.links.every(link => AO3_HOSTS.has(webUrl(link)?.hostname))) {
+        visited.add(id);
+        continue;
       }
+      let cursor = id;
+      do {
+        lookups++;
+        let page;
+        try { page = await read(cursor, cursor === id ? quote : null, level); }
+        catch (error) {
+          if (cursor === postId) throw error;
+          visited.add(cursor);
+          failed++;
+          break;
+        }
+        const { posts, status } = page;
+        if (cursor === postId) root = status;
+        if (level > LINK_LEVELS && posts[0].authorId !== root?.authorId) break;
+        const last = posts.at(-1);
+        // A long chain can repeat the prefix on its continuation page.
+        const resume = posts.length >= 31 && last.replies > 0 && !visited.has(last.id)
+          && last.id !== cursor;
+        await scan(posts, level, next);
+        if (status?.replies > 1 && (last.id !== status.id || posts.length === 1)) {
+          await siblings(status, level, next);
+        }
+        cursor = resume ? last.id : null;
+      } while (cursor);
     }
+    current = next;
   }
   return { workIds: [...ids], failed, incomplete };
 }

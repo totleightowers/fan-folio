@@ -45,15 +45,16 @@ paragraphs.
   AO3 works into one job, skipping duplicates and works already saved or
   deleted. The shared thread counts as level one. Fan Folio reads the
   author's posts in each thread and follows links and quotes through level
-  four. It checks AO3 links already visible in public quotes even at level
-  four, and pages through the author's replies when a list branches. Links
-  from extra replies are followed after the main chains. It ignores other
-  people's replies, profiles and private posts.
+  four. For the original author's nested lists it continues through level
+  six. It collects direct AO3 links in public quotes and pages through the
+  author's replies when a list branches. It ignores other people's replies,
+  profiles and private posts.
   Thread lookups send public post IDs and page cursors to [FxEmbed](https://api.fxtwitter.com/),
   without archive cookies. If a thread is unavailable, Fan Folio still checks
-  the quoted post or X's public embed when possible. Downloads flags partial
-  results when the budget of 100 thread checks (including reply pages) or
-  256 short links runs out.
+  the quoted post or X's public embed when possible. There is no cap on
+  thread checks or reply pages. Downloads flags partial results if a lookup
+  fails or the scan needs to expand more than 256 t.co links. You can pause
+  or stop a long scan in Downloads.
 - **Import AO3 links**: in Android, open **+ → Import AO3 links** and choose
   a plain text file up to 1 MB with one AO3 work URL per line. Check the
   count and tap **Queue downloads**. Duplicate URLs, works already saved

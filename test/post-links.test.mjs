@@ -48,7 +48,7 @@ const post = (id, links = [], extra = {}) => ({
 });
 const thread = (status, ...rest) => reply(200, JSON.stringify({code:200, status, thread:[status, ...rest]}));
 
-test('a thread of threads follows self-replies, quotes and short links through level four only', async () => {
+test('a thread of threads follows self-replies, quotes and short links and stops at unverified authors after level four', async () => {
   const root = '1437577007462764546';
   const calls = [], progress = [];
   const data = {
@@ -99,15 +99,18 @@ test('a failed branch does not hide sibling links, and a cached quote survives a
   assert.deepEqual(result,{workIds:['4','3'],failed:1,incomplete:true});
 });
 
-test('a wide collection is bounded and marked incomplete', async () => {
-  let calls = 0;
+test('a wide index checks every linked thread once, including work beyond the first hundred', async () => {
+  const links = Array.from({length:250},(_,i) => url(20+i));
+  const calls = [];
   const result = await postWorks('10',{request:async key => {
-    calls++;
-    return key === 'thread:10' ? thread(post('10',Array.from({length:110},(_,i) => url(20+i))))
-      : thread(post(key.slice(7),[work('12')]));
+    calls.push(key);
+    if (key === 'thread:10') return thread(post('10',[...links,...links]));
+    const id = key.slice(7);
+    return thread(post(id,[work(id),url('10')]));
   }});
-  assert.equal(calls,100);
-  assert.deepEqual(result,{workIds:['12'],failed:0,incomplete:true});
+  assert.equal(calls.length,251);
+  assert.equal(new Set(calls).size,251);
+  assert.deepEqual(result,{workIds:links.map(postIdFrom),failed:0,incomplete:false});
 });
 
 const conversation = (status, replies, bottom) => reply(200, JSON.stringify({
@@ -116,7 +119,7 @@ const conversation = (status, replies, bottom) => reply(200, JSON.stringify({
 
 test('a fourth-level list collects quotes across sibling pages and skips bystanders and repeats', async () => {
   const list = post('4', [], {replies:3});
-  const rec = (id, workId) => post(id, [], {quote:post('9'+id, [work(workId)])});
+  const rec = (id, workId) => post(id, [], {quote:post('9'+id, [work(workId)], {replies:0})});
   const data = {
     'thread:1':thread(post('1',[url('2')])),
     'thread:2':thread(post('2',[url('3')])),
@@ -191,4 +194,55 @@ test('a thread with no visible chain can still have sibling replies, and all FxE
   const result = await postWorks('1',{request:async key => { calls.push(key); return data[key]; }});
   assert.deepEqual(calls,Object.keys(data));
   assert.deepEqual(result,{workIds:['4'],failed:0,incomplete:true});
+});
+
+test('over a hundred conversation pages keep their level, report only new works and stop at the end', async () => {
+  const root = post('1',[],{replies:123});
+  const progress = [], calls = [];
+  const result = await postWorks('1',{
+    request:async key => {
+      calls.push(key);
+      if (key === 'thread:1') return thread(root);
+      const n = Number(key.split(':')[2] ?? 0);
+      if (n >= 123) throw new Error('Read beyond the final reply');
+      return conversation(root,[post(String(1000+n),[work('1'),work(n+1)])],String(n+1));
+    },
+    onProgress:step => progress.push(step),
+  });
+  assert.equal(calls.length,124);
+  assert.deepEqual(progress.at(-1),{level:1,checked:124,workIds:['123']});
+  assert.deepEqual(progress.flatMap(step => step.workIds),result.workIds);
+  assert.deepEqual(result,{workIds:Array.from({length:123},(_,i) => String(i+1)),failed:0,incomplete:false});
+});
+
+test('a nested author index reaches six levels, verifies linked authors and ignores third-party branches', async () => {
+  const author = {id:'9',screen_name:'NaMe'};
+  const other = {id:'12',screen_name:'other'};
+  const calls = [];
+  const pages = {
+    'thread:1':thread(post('1',[url('2')],{author})),
+    'thread:2':thread(post('2',[url('3')])),
+    'thread:3':thread(post('3',[url('4')])),
+    'thread:4':thread(post('4',[],{quote:post('5',[work('6')],{author,replies:2})}),
+      post('41',['https://x.com/other/status/88'],{quote:post('88',[work('7')],{author:other})}),
+      post('42',[url('89')])),
+    'thread:5':reply(503,''),
+    'conversation:5':conversation(post('5'),[post('51',[url('6')]),post('52',[url('1')])]),
+    'thread:89':thread(post('89',[work('999')],{author:other})),
+    'thread:6':thread(post('6',[work('8'),url('9')])),
+  };
+  const result = await postWorks('1',{request:async key => { calls.push(key); return pages[key]; }});
+  assert.deepEqual(calls,Object.keys(pages));
+  assert.deepEqual(result,{workIds:['6','7','8'],failed:0,incomplete:true});
+});
+
+test('a page of bystanders cannot hide a later author reply', async () => {
+  const root = post('1',[],{replies:2});
+  const pages = {
+    'thread:1':thread(root),
+    'conversation:1':conversation(root,[post('2',[work('999')],{author:{id:'77'}})],'more'),
+    'conversation:1:more':conversation(root,[post('3',[work('10')])]),
+  };
+  const result = await postWorks('1',{request:async key => pages[key]});
+  assert.deepEqual(result,{workIds:['10'],failed:0,incomplete:false});
 });
