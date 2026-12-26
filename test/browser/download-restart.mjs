@@ -120,10 +120,10 @@ const origin=`http://127.0.0.1:${server.address().port}`;
 const browser=await chromium.launch();
 const context=await browser.newContext();
 let page;
-async function open(command='',cooldown=0,nativeTransport=false,shares=[]) {
+async function open(command='',cooldown=0,nativeTransport=false,shares=[],saveMs=0) {
   ready.length=0;
   page=await context.newPage();
-  await page.addInitScript(({command,cooldown,nativeTransport,shares})=>{
+  await page.addInitScript(({command,cooldown,nativeTransport,shares,saveMs})=>{
     window.shared = shares;
     window.testTime=Date.parse('2026-10-03T12:00:00Z');
     Date.now=()=>window.testTime;
@@ -143,6 +143,10 @@ async function open(command='',cooldown=0,nativeTransport=false,shares=[]) {
       takeDownloadCommand:()=>command,
       ...Object.fromEntries(['query','saveMeta','saveWork','downloadsReady','workFinished','downloadDiagnostic','exportDownloadDiagnostics','startArchiveRequest','startPostRequest','takeArchiveResponse'].map(method=>[method,bridge(method)])),
     },{get:(target,key)=>target[key]||(()=>'{}')});
+    if (saveMs) {
+      const save = window.ArchiveNative.saveWork;
+      window.ArchiveNative.saveWork = raw => { window.testTime += saveMs; return save(raw); };
+    }
     if(nativeTransport) {
       const ordinaryFetch=window.fetch;
       window.fetch=(input,...args)=>{
@@ -150,7 +154,7 @@ async function open(command='',cooldown=0,nativeTransport=false,shares=[]) {
         return ordinaryFetch(input,...args);
       };
     }
-  },{command,cooldown,nativeTransport,shares});
+  },{command,cooldown,nativeTransport,shares,saveMs});
   page.on('pageerror',e=>errors.push(e.message));
   await page.route('**/*',route=>{if(new URL(route.request().url()).origin===origin)return route.continue();external.push(route.request().url());return route.abort();});
   await page.goto(origin);
@@ -372,6 +376,32 @@ try {
   ],'subscription checks fetch missing and updated works, skipping current and hidden works');
   assert.equal(saved()[0].added,2);
   assert.equal(saved()[0].state,'done');
+  await page.close(); requests.length = 0;
+
+  // Restore a large mixed queue. An open subscribed-author scan must not
+  // claim any of the WIP job's turns merely because it has a saved cursor.
+  setQueue('running');
+  const batch = (kind, total, offset) => ({ author: kind, part: 'works', source: {kind},
+    state: 'queued', total, historyComplete: true,
+    workIds: Array.from({length:total}, (_, i) => String(i + offset)) });
+  db.prepare("UPDATE meta SET value=? WHERE key='queue'").run(JSON.stringify([
+    { ...batch('wips',1548,1), state:'running' },
+    { ...batch('subscriptions',3044,5000), open:true, source:{kind:'subscriptions',user:'reader'},
+      cursor:{author:'writer',index:0,page:1} },
+    batch('works',765,10000), batch('saved',57,20000),
+  ]));
+  await open('',0,true,[],5000);
+  await page.locator('#tabs [data-tab="activity"]').click();
+  await page.waitForFunction(()=>document.querySelector('#download-detail').textContent.includes('Next AO3 request'));
+  assert.match(await page.locator('#download-detail').innerText(), /1 running · 3 waiting · Next AO3 request in 8s/);
+  assert.match(await page.locator('#job-list').innerText(), /3,?044 pending/);
+  assert.deepEqual(requests,['/works/1']);
+  await tick(7599);
+  assert.deepEqual(requests,['/works/1'],'shared gap still applies');
+  await tick(1);
+  assert.deepEqual(requests,['/works/1','/works/2'],'five seconds spent saving count towards the 12.6s gap');
+  assert.equal(saved()[0].added,2);
+  assert.equal(saved()[1].workIds.length,3044);
   assert.deepEqual(errors,[]);assert.deepEqual(external,[]);
   console.log('Cold Pause/Stop, saved pause, cooldown, remaining-only downloads and persistent download-all toggle passed');
 } finally { await browser.close();await new Promise(resolve=>server.close(resolve));db.close(); }

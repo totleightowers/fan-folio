@@ -6,6 +6,9 @@ on:
     paths:
       - '.github/workflows/v6-background.yml'
       - 'test/android-background/**'
+      - 'app/core/sync/queue.js'
+      - 'app/core/sync/run.js'
+      - 'app/core/sync/updates.js'
   workflow_dispatch:
 
 permissions:

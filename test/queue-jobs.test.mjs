@@ -525,7 +525,7 @@ test('a paused job may not take another turn until it is resumed', async () => {
   const asking = q.waitUntilRunnable(id).then((ok) => { allowed = ok; });
   await new Promise((r) => setTimeout(r, 20));
   assert.equal(allowed, false, 'paused means no more requests, listing included');
-  assert.ok(waits > 0, 'it is waiting rather than spinning');
+  assert.equal(waits, 0, 'a paused scan waits for Resume without polling the clock');
 
   q.resume(id);
   await asking;

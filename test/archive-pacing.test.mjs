@@ -66,3 +66,21 @@ test('clearing a queued search preserves the cooldown without charging for a req
   assert.equal(sent, true);
   await next;
 });
+
+test('local hits skip the clock and a work saved during a wait leaves the turn available', async () => {
+  const f = fixture(), sent = [];
+  f.setLast(1000);
+  const request = () => sent.push('network');
+  const local = {unchanged:true};
+  assert.equal(await f.paced(request, null, null, () => local), local);
+  assert.equal(f.waits.length, 0);
+  let saved = false;
+  const pending = f.paced(request, null, null, () => saved && local);
+  const next = f.paced(request);
+  await flush();
+  saved = true;
+  await f.tick(1100);
+  assert.equal(await pending, local);
+  assert.deepEqual(sent, ['network']);
+  await next;
+});

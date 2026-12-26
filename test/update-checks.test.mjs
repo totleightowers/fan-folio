@@ -105,3 +105,38 @@ test('a WIP check includes the whole visible library beyond the bridge row limit
   assert.equal(new Set(ids).size, 2096);
   assert.ok(ids.every(id => Number(id) > 4));
 });
+
+test('a queued subscription scan waits for the WIP job before reading pages, including after restart', async () => {
+  for (const restart of [false, true]) {
+    let finish;
+    const queue = createQueue({runTask: () => new Promise(resolve => { finish = resolve; })});
+    queue.add({ author: 'WIPs', part: 'updates', source: {kind: 'wips'}, workIds: ['1'] });
+    const subscription = { author: 'Subscribed authors', part: 'works', open: true,
+      source: {kind: 'subscriptions', user: 'me'} };
+    const id = restart ? queue.restore({...subscription, state:'queued', workIds:['2']}) : queue.add(subscription);
+    assert.equal(queue.state(id), 'queued');
+    let allowed = false;
+    const ready = queue.waitUntilRunnable(id).then(ok => { allowed = ok; });
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(allowed, false);
+    finish({});
+    await ready;
+    assert.equal(allowed, true);
+    if (restart) finish({});
+    queue.seal(id);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(queue.state(id), 'done');
+  }
+});
+
+test('prioritising, stopping and removing a queued subscription check wake the scan', async () => {
+  for (const action of ['startNow', 'stop', 'remove']) {
+    const queue = createQueue({ runTask: () => new Promise(() => {}) });
+    queue.add({ author: 'WIPs', part: 'updates', source: {kind:'wips'}, workIds: ['1'] });
+    const id = queue.add({ author: 'Subscribed authors', part: 'works', open: true,
+      source: {kind:'subscriptions', user:'me'} });
+    const ready = queue.waitUntilRunnable(id);
+    queue[action](id);
+    assert.equal(await ready, action === 'startNow');
+  }
+});

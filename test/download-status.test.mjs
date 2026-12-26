@@ -37,3 +37,11 @@ test('works left stopped after a selected retry are still visible as unfinished'
   assert.equal(downloadStatus([{ state: 'done', added: 2, failed: 0, stopped: 1 }]).title,
     'Some works still need attention');
 });
+
+test('the summary separates queued jobs and counts down only an actual request wait', () => {
+  const jobs = ['running', 'queued', 'queued', 'queued'].map(state => ({state}));
+  const detail = options => downloadStatus(jobs, {now: 1000, ...options}).detail;
+  assert.equal(detail({nextDownloadAt: 13600}), '1 running · 3 waiting · Next AO3 request in 13s');
+  assert.equal(detail({nextDownloadAt: 1000}), '1 running · 3 waiting');
+  assert.match(detail({nextDownloadAt: 13600, coolUntil: 300000}), /Cooling down/);
+});

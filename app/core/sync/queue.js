@@ -1,3 +1,4 @@
+import { MIN_GAP_MS } from './run.js';
 import { jobSource } from './job-source.js';
 
 /**
@@ -32,13 +33,15 @@ export const STATES = ['listing', 'queued', 'running', 'paused', 'cancelled', 'd
 export function createQueue({
   runTask,
   wait,
+  // Standalone runners can space their own requests. The app uses one shared
+  // clock in runTask, so it must not also sleep after finishing each work.
   gap,
   onEvent = () => {},
   /* A deleted work is deleted next time too. A 500 is the archive having a bad
      moment, and giving up on it writes off something that was probably fine a
      minute later — so one is retried and the other is not. */
   shouldRetry = () => false,
-  retryWait = (attempt) => gap() * (attempt + 1),
+  retryWait = (attempt) => (gap?.() ?? MIN_GAP_MS) * (attempt + 1),
   maxRetries = 3,
   /**
    * Which of these the database still does not hold.
@@ -53,13 +56,16 @@ export function createQueue({
   maxRounds = 3,
 } = {}) {
   const jobs = [];
+  const totals = new WeakMap();
   const initialItems = (ids) => new Map(ids.map(id => [String(id), { workId: String(id), state: 'waiting' }]));
   const itemChange = (job, workId, patch) => {
+    totals.delete(job);
     const id = String(workId);
     job.items.set(id, { ...(job.items.get(id) ?? { workId: id }), ...patch });
   };
 
   const counts = (j) => {
+    if (totals.has(j)) return totals.get(j);
     const items = [...j.items.values()];
     const added = items.filter(i => ['downloaded', 'version'].includes(i.state)).length + (j.legacyAdded || 0);
     const stopped = items.filter(i => i.state === 'stopped').length;
@@ -67,7 +73,9 @@ export function createQueue({
     const failed = items.filter(i => i.state === 'failed').length + (j.legacyFailed || 0);
     const total = j.historyComplete ? items.length : Math.max(j.wasTotal || 0, items.length + (j.legacyAdded || 0) + (j.legacyFailed || 0));
     const done = added + failed + unchanged;
-    return { total, added, failed, stopped, unchanged, done, waiting: Math.max(0, total - done - stopped) };
+    const result = { total, added, failed, stopped, unchanged, done, waiting: Math.max(0, total - done - stopped) };
+    totals.set(j, result);
+    return result;
   };
   const view = (j) => ({
     id: j.id, key: j.key, author: j.author, part: j.part, state: j.state, source: { ...j.source },
@@ -79,7 +87,17 @@ export function createQueue({
     parallel: j.parallel, retrying: j.retrying ?? null, lastError: j.lastError ?? null,
   });
   const snapshot = () => jobs.map(view);
-  const announce = (type, job) => onEvent({ type, job: job && view(job), jobs: snapshot() });
+  // Subscription pages can cost hundreds of requests before the first
+  // download. Their scanner waits for the job's turn, even after a restart.
+  const held = job => job.state === 'paused' || job.state === 'pausing'
+    || (job.state === 'queued' && job.source.kind === 'subscriptions');
+  const announce = (type, job) => {
+    if (job?.turn && !held(job)) {
+      for (const resolve of job.turn) resolve();
+      delete job.turn;
+    }
+    onEvent({ type, job: job && view(job), jobs: snapshot() });
+  };
   const find = (id) => jobs.find((j) => j.id === id);
 
   /**
@@ -106,7 +124,7 @@ export function createQueue({
          from the next page rather than reading the whole thing again. */
       page: 0, pages: null,
       at: Date.now(),
-      state: open && !workIds.length ? 'listing' : 'queued', parallel: false,
+      state: open && !workIds.length && source.kind !== 'subscriptions' ? 'listing' : 'queued', parallel: false,
       attempt: 0, retrying: null, lastError: null,
     };
     jobs.push(job);
@@ -126,8 +144,7 @@ export function createQueue({
   function append(id, workIds) {
     const job = find(id);
     if (!job || job.state === 'done' || job.state === 'cancelled') return false;
-    const known = new Set(job.items.keys());
-    const fresh = [...new Set(workIds.map(String))].filter(w => !known.has(w));
+    const fresh = [...new Set(workIds.map(String))].filter(w => !job.items.has(w));
     if (!fresh.length) return false;
     job.workIds.push(...fresh);
     for (const workId of fresh) itemChange(job, workId, { state: 'waiting' });
@@ -245,7 +262,7 @@ export function createQueue({
       if (job.state !== 'running') break;          // paused, stopped or removed
       /* Waiting before the request rather than after the last one, so a job
          that is abandoned does not leave the next one holding its debt. */
-      if (job.done > 0) await wait(gap());
+      if (job.done > 0 && gap) await wait(gap());
       if (job.state !== 'running') break;
 
       const workId = job.workIds[job.done];
@@ -383,7 +400,10 @@ export function createQueue({
     const recorded = counts({ ...job, historyComplete: true });
     job.legacyAdded = job.historyComplete ? 0 : Math.max(0, (saved.added || 0) - recorded.added);
     job.legacyFailed = job.historyComplete ? 0 : Math.max(0, (saved.failed || 0) - recorded.failed);
-    if (job.state === 'queued' && !job.workIds.length) job.state = job.open ? 'listing' : 'done';
+    if (job.state === 'queued' && !job.workIds.length) {
+      if (!job.open) job.state = 'done';
+      else if (job.source.kind !== 'subscriptions') job.state = 'listing';
+    }
     jobs.push(job);
     announce('restored', job);
     if (job.state === 'queued') pump();
@@ -449,11 +469,9 @@ export function createQueue({
     for (;;) {
       const job = find(id);
       if (!job || job.state === 'cancelled') return false;
-      if (job.state !== 'paused' && job.state !== 'pausing') return true;
-      /* A floor, so this cannot become a spin if the gap is ever nothing. It
-         is asking how long somebody has left it paused, which is not a
-         question worth asking many times a second. */
-      await wait(Math.max(1000, gap()));
+      if (!held(job)) return true;
+      // Resume immediately when the queue changes, without polling Android.
+      await new Promise(resolve => { (job.turn ??= []).push(resolve); });
     }
   }
 
@@ -521,7 +539,7 @@ export function createQueue({
 
   return {
     add, append, note, seal, rerun, retry, restore, record, details,
-    waitUntilRunnable, isStopped,
+    waitUntilRunnable, isStopped, state: id => find(id)?.state,
     pause, resume, stop, remove, startNow, moveUp, moveDown,
     list: snapshot,
     /**

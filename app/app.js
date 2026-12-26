@@ -2554,17 +2554,23 @@ function freshenSoon() {
 }
 
 let lastDownloadProgress = Date.now();
+let nextDownloadAt = 0;
+function showDownloadWait(due) {
+  nextDownloadAt = due;
+  if (showing() === 'activity') paintDownloadStatus();
+}
+// A preceding job may have saved this work while it was waiting in the queue.
+// Local hits and cancelled requests must not spend a network turn.
+function localDownloadResult(workId, job) {
+  if (jobs.state(job.id) !== 'running') return { deferred: true };
+  if (isNative && (isAutoDownload(job) || ['post', 'works', 'saved'].includes(job.source.kind))) {
+    const out = JSON.parse(window.ArchiveNative.query(
+      'SELECT 1 FROM chapters WHERE work_id = ? LIMIT 1', JSON.stringify([String(workId)])));
+    if (out.rows?.length) return { unchanged: true };
+  }
+}
 const jobs = createQueue({
   runTask: (workId, job) => paced(() => {
-    // Pause/Stop may have arrived while this request waited for its paced turn.
-    if (jobs.details(job.id)?.state !== 'running') return { deferred: true };
-    // A work queued elsewhere or imported since this batch was assembled is
-    // already saved. Multiple shared posts can recommend the same work.
-    if (isAutoDownload(job) || job.source?.kind === 'post') {
-      const out = JSON.parse(window.ArchiveNative.query(
-        'SELECT 1 FROM chapters WHERE work_id = ? LIMIT 1', JSON.stringify([String(workId)])));
-      if (out.rows?.length) return {};
-    }
     const check = job.source?.kind === 'wips' ? {
       shouldSave: meta => needsUpdate(savedWorkStats([workId]).get(String(workId)), meta),
     } : undefined;
@@ -2572,9 +2578,8 @@ const jobs = createQueue({
       if (/answered 429|rate limit|too many requests/i.test(String(e?.message))) slowDown();
       throw e;
     });
-  }),
+  }, showDownloadWait, null, () => localDownloadResult(workId, job)),
   wait: (ms) => untilDue(ms),
-  gap: () => nextGap(),
   shouldRetry: isTransient,
   retryWait: (attempt) => retryDelay(attempt),
   /*
@@ -3173,14 +3178,21 @@ for (const button of $$('#job-filters button')) button.onclick = () => {
 $('#job-previous').onclick = () => { jobShowing.page--; paintJobDetail(); };
 $('#job-next').onclick = () => { jobShowing.page++; paintJobDetail(); };
 
+let downloadStatusTimer;
 function paintDownloadStatus() {
-  const status = downloadStatus(jobs.list(), { coolUntil });
+  const status = downloadStatus(jobs.list(), { coolUntil, nextDownloadAt });
   const auto = autoDownloads.state();
   const held = auto.enabled && auto.paused;
   $('#download-state').textContent = !status.active && held ? 'Automatic downloads paused' : status.title;
   $('#download-detail').textContent = !status.active && held ? 'Resume to download newly discovered works too.' : status.detail;
   $('#downloads-pause').hidden = !status.active && !(auto.enabled && !auto.paused);
   $('#downloads-resume').hidden = !status.paused && !held;
+  clearTimeout(downloadStatusTimer);
+  if (status.active && Math.max(nextDownloadAt, coolUntil) > Date.now()) {
+    downloadStatusTimer = setTimeout(() => {
+      if (showing() === 'activity') paintDownloadStatus();
+    }, coolUntil > Date.now() ? 15000 : 1000);
+  }
 }
 $('#downloads-pause').onclick = () => { window.__pauseAll(); paintJobs(); };
 $('#downloads-resume').onclick = () => { window.__resumeAll(); paintJobs(); };
@@ -3229,7 +3241,7 @@ async function runSubscriptions(id) {
     if (!signedIn() || job.source.user !== await whoAmI()) throw new Error('Sign in to the original AO3 account to check subscriptions.');
     const count = await walkSubscriptions({
       user: job.source.user, cursor: job.cursor,
-      read: url => archivePage(url, { jobId: id }), runnable: () => jobs.waitUntilRunnable(id),
+      read: url => archivePage(url, { jobId: id, onWait: showDownloadWait }), runnable: () => jobs.waitUntilRunnable(id),
       blocked: name => blockedNames().has(name),
       note: info => jobs.note(id, info),
       keep: works => {
@@ -3270,7 +3282,6 @@ window.__diagnosticsExported = (result) => {
 };
 
 $('#downloads-add').onclick = () => $('#add').click();
-setInterval(() => { if (showing() === 'activity') paintDownloadStatus(); }, 15000);
 
 function paintJobs() {
   paintDownloadStatus();
@@ -3373,7 +3384,9 @@ function paintJobs() {
     const count = job.source.kind === 'post' && job.open
       ? (job.say || 'Checking thread links…') + (job.total ? ' · ' + resultCounts(job) : '')
       : job.source.kind === 'wips' ? `${job.done} of ${job.total} checked · ${resultCounts(job)}`
-      : job.source.kind === 'subscriptions' && job.open ? (job.say || 'Reading subscriptions…') + (job.total ? ' · ' + resultCounts(job) : '')
+      : job.source.kind === 'subscriptions' && job.open
+      ? (job.say || (job.state === 'queued' ? 'Subscription check' : 'Reading subscriptions…'))
+        + (job.total ? ` · ${fmt(job.waiting)} pending · ${resultCounts(job)}` : '')
       : isEpubJob(job) && job.say ? job.say : counting
       ? (walking ? `reading ${walking}…`
         : job.part === 'works' ? 'reading their works…' : 'reading their bookmarks…')
@@ -4038,7 +4051,6 @@ async function catchUpOn(name, parts = ['works', 'bookmarks']) {
       // recorded for settings; the other half still gets its turn
     }
     jobs.seal(opened[part]);
-    await wait(nextGap());
   }
 }
 
@@ -4089,7 +4101,7 @@ async function walkAuthor(name, { listing = 'works', jobId = null,
     let pages = knownPages;
     let top = null;
     if (fromPage <= 1 || pages == null) {
-      const first = parseListing(await archivePage(url(name, fromPage)));
+      const first = parseListing(await archivePage(url(name, fromPage), { jobId, onWait: showDownloadWait }));
       pages = first.pagination?.total ?? 1;
       top = first.works?.[0]?.workId != null ? String(first.works[0].workId) : null;
       /* The count said nothing had changed and the newest one agrees, so the
@@ -4098,8 +4110,8 @@ async function walkAuthor(name, { listing = 'works', jobId = null,
       if (stopIfTopIs && top && top === stopIfTopIs) return { complete: true, top, pages };
       keep(first.works);
       if (jobId !== null) jobs.note(jobId, { page: fromPage, pages });
-      offset = 0;
-      await loadMore(true);
+      // Reading the next page should never wait on the library UI.
+      freshenSoon();
     }
 
     /* A page that will not come after several tries is one page. Carrying on
@@ -4124,9 +4136,8 @@ async function walkAuthor(name, { listing = 'works', jobId = null,
         complete = false;
         break;
       }
-      await wait(nextGap());
       try {
-        keep(parseListing(await archivePage(url(name, page))).works);
+        keep(parseListing(await archivePage(url(name, page), { jobId, onWait: showDownloadWait })).works);
         reached = page;
         if (jobId !== null) jobs.note(jobId, { page, pages });
       } catch (e) {
@@ -4580,13 +4591,15 @@ window.__tick = () => {
   return true; // Android can distinguish a live runner from an unresponsive page.
 };
 
-function paced(run, onWait, isCurrent) {
+function paced(run, onWait, isCurrent, localResult) {
   const turn = archiveTurn;
   let release;
   archiveTurn = new Promise((r) => { release = r; });
   return (async () => {
     await turn;
     try {
+      const ready = localResult?.();
+      if (ready) return ready;
       const gap = nextGap();
       // Another response may extend the shared cooldown while this turn waits.
       // Recheck it on waking, including a wake from the native clock.
@@ -4596,6 +4609,11 @@ function paced(run, onWait, isCurrent) {
         if (owed <= 0) break;
         onWait?.(now + owed);
         await untilDue(owed);
+        if (localResult) {
+          onWait?.(0);
+          const result = localResult();
+          if (result) return result;
+        }
       }
       // A cleared search has made no request. Leave the slot open for the
       // next caller once the existing cooldown has been honoured.
@@ -4617,7 +4635,7 @@ async function archivePage(url, { attempts = 4, jobId = null, onWait, isCurrent 
     try {
       const response = await paced(async () => {
         if (jobId !== null && jobs.isStopped(jobId)) throw new Error('Stopped');
-        if (jobId !== null && ['paused', 'pausing'].includes(jobs.list().find(j => j.id === jobId)?.state)) return null;
+        if (jobId !== null && ['paused', 'pausing'].includes(jobs.state(jobId))) return null;
         const res = await archiveRequest(url);
         const body = await res.text();
         // Publish a rate-limit cooldown before releasing the next request's turn.
@@ -7189,7 +7207,7 @@ function startPost(postId, background = false) {
   }
   if (jobs.list().some(j => j.source?.kind === 'post' && j.source.postId === postId
       && !['done', 'cancelled'].includes(j.state))) {
-    if (!background) toast('This post is already in Downloads');
+    if (!background) { buildActivity(); toast('This post is already in Downloads'); }
     return;
   }
   const id = jobs.add({ author: 'X thread', part: postId, source: { kind: 'post', postId }, open: true });
@@ -7265,7 +7283,7 @@ function startBookmarkList({ user, pseud = null }) {
   });
   closeSheet(addDialog);
   go('activity');
-  if (existing) { toast('This bookmark list is already in Downloads'); return; }
+  if (existing) { buildActivity(); toast('This bookmark list is already in Downloads'); return; }
   const name = pseud === null ? user : `${pseud} (${user})`;
   const id = jobs.add({ author: name, part: 'bookmarks', source, workIds: [], open: true });
   toast(`Reading ${name}'s bookmarks`);
@@ -7298,6 +7316,7 @@ listFile.onchange = async () => {
       closeSheet(dialog);
       jobs.add({ author: 'AO3 links', part: 'works', source: { kind: 'works' }, workIds });
       go('activity');
+      buildActivity();
     };
     closeSheet(addDialog);
     openSheet(dialog);

@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.10](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.10/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download Preview alpha.11](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.11/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -22,6 +22,12 @@ The import screen shows elapsed time and bytes copied. A percentage appears when
 Preview uses the saved scroll offset from a v3 backup when opening a chapter. A different font or screen width can move the text around that point. After reading in v6, Preview also remembers the paragraph so it can follow layout changes.
 
 A full library merge keeps reading positions already on this device. **Transfer preview reading data** accepts a newer position only if the chapter exists here. Notes and visits for existing works can still transfer independently. Transferring the same backup again keeps each visit once.
+
+## Download queue
+
+Alpha.11 shows which jobs are running, how many are waiting and the countdown between queued AO3 requests. The time spent downloading and saving a work counts toward that interval. AO3 rate limits still pause the queue.
+
+A subscribed-author check waits behind the current job before scanning more pages. The lightning bolt lets a waiting job share turns with the current one. Pause the current job to give the next one priority. Each WIP counts as checked when its download, comparison or skip finishes. Reading an author's list can add many pending works without increasing the download count.
 
 ## Import recommendations
 
