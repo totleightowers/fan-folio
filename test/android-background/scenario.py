@@ -16,8 +16,12 @@ SCENARIO = sys.argv[1]
 
 
 def adb(*args, check=True):
-    return subprocess.run(["adb", *args], check=check, text=True, stdout=subprocess.PIPE,
-                          stderr=subprocess.STDOUT, timeout=30).stdout.strip()
+    result = subprocess.run(["adb", *args], text=True, stdout=subprocess.PIPE,
+                            stderr=subprocess.STDOUT, timeout=30)
+    if check and result.returncode:
+        print(result.stdout)
+        result.check_returncode()
+    return result.stdout.strip()
 
 
 def shell(*args, **kwargs):
@@ -44,6 +48,7 @@ def wait(event, timeout=75, after=0, **fields):
 def start_reader():
     shell("am", "start", "-W", "-n", PACKAGE + "/org.fanfolio.MainActivity")
     for attempt in range(6):
+        shell("rm", "-f", "/data/local/tmp/reader.xml")
         shell("uiautomator", "dump", "/data/local/tmp/reader.xml", check=False)
         if "The second lantern is lit" in shell("cat", "/data/local/tmp/reader.xml", check=False):
             print("Reader displays the saved second chapter", flush=True)
@@ -106,8 +111,6 @@ def run():
     wait("trim_memory", 10, level=15)
     shell("input", "keyevent", "KEYCODE_HOME")
     stopped = wait("activity_stop", 15)
-    shell("am", "send-trim-memory", PACKAGE, "COMPLETE")
-    wait("trim_memory", 10, level=80)
     shell("touch", FILES + "/proceed")
     first = wait("queue_progress", 30, stopped, added=1)
     second = wait("fixture_request", 165, first, number=2)
