@@ -40,6 +40,7 @@ def screen():
 
 def find(label, tap=False):
     # Match visible text even when WebView includes the button's subtitle.
+    navigated = False
     for attempt in range(6):
         rows = screen()
         for text, bounds in rows:
@@ -51,13 +52,15 @@ def find(label, tap=False):
                     shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
                 print("Tapped" if tap else "Observed", label, flush=True)
                 return
-        if attempt == 0 and label.endswith(".db"):
+        if not navigated and label.endswith(".db"):
             labels = [text for text, _ in rows]
             if "Downloads" in labels:
                 find("Downloads", tap=True)
+                navigated = True
             elif "Show roots" in labels:
                 find("Show roots", tap=True)
                 find("Downloads", tap=True)
+                navigated = True
         time.sleep(0.6)
     raise AssertionError((label, rows))
 

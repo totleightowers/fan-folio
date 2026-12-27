@@ -4,7 +4,7 @@ import os
 import sqlite3
 import subprocess
 import sys
-from documents import ROOT, PREVIEW, FIXTURE, adb, shell, start_fresh, settings, tap, find
+from documents import ROOT, PREVIEW, FIXTURE, adb, shell, settings, tap, find
 
 
 def seed(apk):
@@ -35,9 +35,16 @@ def seed(apk):
     db.execute("INSERT INTO chapter_fts(chapter_fts) VALUES('rebuild')")
     db.commit()
     db.close()
-    adb("push", str(path), "/sdcard/Download/shelf.db")
-    shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
-          "-d", "file:///sdcard/Download/shelf.db")
+    # Model an existing Preview library. The separate documents scenario
+    # covers the system file picker, which repair never needs.
+    base = "/data/user/0/" + PREVIEW
+    uid = int(shell("stat", "-c", "%u", base))
+    assert uid >= 10000
+    files = base + "/files"
+    shell("mkdir", "-p", files)
+    adb("push", str(path), files + "/archive.db")
+    shell("chown", "-R", f"{uid}:{uid}", files)
+    shell("restorecon", "-RF", files)
 
 
 def verify():
@@ -82,7 +89,8 @@ if __name__ == "__main__":
     shell("wm", "size", "1400x2400")
     shell("wm", "density", "240")
     seed(apk)
-    start_fresh("shelf.db")
+    shell("am", "start", "-W", "-n", PREVIEW + "/org.fanfolio.MainActivity")
+    find("Original shelf")
     settings()
     tap("Repair EPUBs")
     find("2 repaired")

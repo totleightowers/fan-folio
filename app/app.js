@@ -4231,8 +4231,12 @@ const isEpubJob = (j) => j.author === EPUB_JOB.author;
  * Activity and nothing else.
  */
 let readingEpubs = false;
+let personalReady;
 
 async function repairEdition(old, book) {
+  // Home is interactive while a large library is still loading annotations.
+  // A failed or incomplete restore must never turn into a partial merge.
+  await personalReady;
   const id = book.workId;
   const shift = book.frontMatter.length;
   const [target] = await sqlAsync(`SELECT w.has_text,w.chapter_count,r.chapter FROM works w
@@ -4309,8 +4313,6 @@ $('#repair-epubs').onclick = async () => {
     button.disabled = false;
   }
 };
-
-
 
 /**
  * Bring in a shelf of EPUBs.
@@ -7619,7 +7621,8 @@ async function start() {
    * and none of it needs to have finished for home to be right.
    */
   let redirected = false;
-  const restored = folio.restore().catch(e => console.warn('Tab restoration', e));
+  personalReady = folio.restore();
+  const restored = personalReady.catch(e => console.warn('Tab restoration', e));
 
   /* Each chore stands on its own: one of them failing is not a reason for the
      rest not to run, and never a reason to take the screen down with it. */

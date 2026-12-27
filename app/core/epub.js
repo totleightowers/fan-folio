@@ -1,12 +1,9 @@
 /**
  * Turn an AO3 EPUB into a record the reader can store, search and display.
  *
- * These files have been through Calibre (FanFicFare's usual path), which
- * rewrites the packaging but leaves AO3's own preface intact. That preface is
- * the only place the work id survives, and the work id is what ties a file on
- * disk to a work on AO3 — for updates, for history, for "do I already have
- * this?". Without it a fic is an orphan, so it is extracted first and treated
- * as the identity of the record.
+ * Calibre exports usually preserve the AO3 preface. Other exporters keep
+ * the work link only on a separate title page. Recognizing that identity
+ * connects the file to updates, versions and reading history in the library.
  */
 
 import { readZip } from './zip.js';
