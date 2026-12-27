@@ -1,7 +1,7 @@
 import { createFolio, customCover } from './ui/folio.js';
 import { appearance } from './ui/folio-themes.js';
 import { themes } from './ui/illustrations.js';
-import { put, persist, records } from './ui/personal.js';
+import { put, persist, records, workspace } from './ui/personal.js';
 /**
  * The reader.
  *
@@ -29,6 +29,7 @@ import { postIdFrom, postWorks } from './core/post-links.js';
 import { requestPost, workIdForChapter } from './api.js';
 import { History, openingOffset, openingAnchor, restoreDatabasePlace } from './core/nav.js';
 import { parseEpub } from './core/epub.js';
+import { storedEdition, remapEpubRecords } from './core/epub-repair.js';
 import { reachedTheEnd, chromeHidden, readingStatus } from './core/reading.js';
 import { isHidden, worksByPattern } from './core/store/blocked.js';
 import { findNewBookmarks, nextGap, isTransient, retryDelay } from './core/sync/run.js';
@@ -45,7 +46,7 @@ import { ownsHorizontal, dismisses } from './core/gesture.js';
 import { exportDatabase, databaseSize, haptic, leaveKudos, bookmarkWork, commentOnWork, openOnArchive, saveStubs, fetchNextImage, retryImages, deleteWork, deleteWorks, allowAgain, blockAuthor, unblockAuthor, noteBookmarkedBy } from './api.js';
 import { api, isNative, nativeStatus, importDatabase, createDatabase, addWork, signIn, signOut, signedIn, saveProgress, markOpened, recordVisit, saveHistory, markFinished, restartReading, markBookmarked, reconcileBookmarks, saveMeta, readMeta,
   keepWorking, stopWorking, workFinished, pendingLink, pendingOpen, takeDownloadCommand, downloadsReady, archiveRequest, pollArchiveRequests, downloadDiagnostic, exportDownloadDiagnostics,
-  pickEpubs, readPickedEpub, pickedEpubName, saveEpub } from './api.js';
+  pickEpubs, readPickedEpub, pickedEpubName, saveEpub, sqlAsync } from './api.js';
 
 
 /* ------------------------------------------------------------------ state */
@@ -4231,6 +4232,85 @@ const isEpubJob = (j) => j.author === EPUB_JOB.author;
  */
 let readingEpubs = false;
 
+async function repairEdition(old, book) {
+  const id = book.workId;
+  const shift = book.frontMatter.length;
+  const [target] = await sqlAsync(`SELECT w.has_text,w.chapter_count,r.chapter FROM works w
+    LEFT JOIN reading r ON r.work_id=w.work_id WHERE w.work_id=?`, [id]);
+  const count = target?.has_text ? target.chapter_count : book.chapters.length;
+  // Opening a title page must never reset progress in an existing archive copy.
+  const localChapter = positions[old]?.chapter ?? (await sqlAsync(
+    'SELECT chapter FROM reading WHERE work_id=?', [old]))[0]?.chapter;
+  const useLocal = !target?.chapter || (localChapter > shift && localChapter - shift > target.chapter);
+  const rebased = remapEpubRecords(old, id, shift, count, workspace, positions, records, useLocal);
+  const result = saveEpub({ ...payloadFromEpub(book, book.title), legacyId: old,
+    readerCount: count, hasClosingPage: book.hasClosingPage, useLocal, frontMatter: book.frontMatter, rebased });
+
+  // Only update the live reader after the database transaction commits.
+  for (const [key, value] of Object.entries(rebased)) {
+    if (key === 'workspace') Object.assign(workspace, value);
+    else if (key === 'anchor:' + id) positions[id] = value;
+    else if (records.has(key)) Object.assign(records.get(key), value);
+  }
+  delete positions[old];
+  save(POS_KEY, positions);
+  if (records.delete('custom:' + old)) records.set('custom:' + id, { id });
+  if (currentWork?.work_id === old) currentWork = null;
+  for (const place of [nowReading, current, ...stack.entries.map(e => e.params)]) {
+    if (place?.workId !== old) continue;
+    place.workId = id;
+    if (place.chapter) place.chapter = Math.min(count, Math.max(1, place.chapter - shift));
+  }
+  paintNowReading();
+  return result;
+}
+
+$('#repair-epubs').onclick = async () => {
+  if (!isNative) { toast('EPUB repair needs the app'); return; }
+  if (readingEpubs) { toast('Already processing books'); return; }
+  readingEpubs = true;
+  const button = $('#repair-epubs');
+  const status = $('#repair-state');
+  button.disabled = true;
+  status.hidden = false;
+  status.textContent = 'Checking imported books…';
+  let fixed = 0, merged = 0, failed = 0, checked = 0, after = '';
+  try {
+    for (;;) {
+      const batch = await sqlAsync(`SELECT w.work_id FROM works w JOIN chapters c ON c.work_id=w.work_id
+        AND c.number=1 WHERE w.work_id GLOB 'epub-*' AND w.work_id>? AND w.source='epub'
+        AND substr(c.html,1,1024) LIKE '%archiveofourown.org/works/%' ORDER BY w.work_id LIMIT 50`, [after]);
+      if (!batch.length) break;
+      for (const { work_id: old } of batch) {
+        after = old;
+        status.textContent = 'Checking book ' + (++checked) + ' · ' + fixed + ' repaired';
+        await wait(0);
+        try {
+          const book = await storedEdition(sqlAsync, old);
+          if (!book) continue;
+          const result = await repairEdition(old, book);
+          fixed++;
+          if (result.kept === 'version') merged++;
+        } catch (e) {
+          failed++;
+          console.warn('EPUB repair failed', e.message);
+        }
+      }
+    }
+    status.textContent = fixed || failed
+      ? fixed + ' repaired · ' + merged + ' merged with saved copies' + (failed ? ' · ' + failed + ' failed' : '')
+      : 'No matching EPUBs need repair.';
+    if (fixed) await refresh({ works: true, force: true });
+  } catch (e) {
+    status.textContent = 'Could not finish checking books. ' + e.message;
+  } finally {
+    readingEpubs = false;
+    button.disabled = false;
+  }
+};
+
+
+
 /**
  * Bring in a shelf of EPUBs.
  *
@@ -4280,7 +4360,12 @@ async function bringInEpubs(count) {
         jobs.note(job, { say: `${where} · ${saidOf(book, name)}` });
 
         const payload = payloadFromEpub(book, name);
-        const out = saveEpub(payload);
+        const localId = 'epub-' + localIdFor(book, name);
+        const old = book.frontMatter && await storedEdition(sqlAsync, localId);
+        const repaired = old && old.workId === book.workId && await repairEdition(localId, old);
+        const identical = repaired && old.chapters.length === book.chapters.length
+          && old.chapters.every((c, i) => c.html === book.chapters[i].html && c.title === book.chapters[i].title);
+        const out = identical ? repaired : saveEpub(payload);
         if (book.cover && !records.has('custom:' + payload.workId)) {
           try { await customCover(payload.workId, new Blob([book.cover.bytes], { type: book.cover.type })); }
           catch { /* Keep the illustrated fallback for invalid embedded images. */ }
@@ -4344,6 +4429,7 @@ function payloadFromEpub(book, name) {
   if (book.freeform?.length) tags.freeform = book.freeform;
   if (book.warnings?.length) tags.warning = book.warnings;
   if (book.categories?.length) tags.category = book.categories;
+  if (book.series?.length) tags.series = book.series;
   if (!Object.keys(tags).length && book.subjects?.length) tags.freeform = book.subjects;
 
   return {
@@ -6207,7 +6293,7 @@ async function openWork(workId, options = {}) {
   for (const [kind, label] of [
     ['fandom', 'Fandom'], ['relationship', 'Relationships'], ['character', 'Characters'],
     ['category', 'Category'], ['warning', 'Warnings'], ['freeform', 'Tags'],
-    ['collection', 'Collections'],
+    ['series', 'Series'], ['collection', 'Collections'],
   ]) {
     const group = tagGroup(label, w.tags?.[kind]);
     if (group) tags.append(group);

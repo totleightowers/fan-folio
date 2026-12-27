@@ -1005,12 +1005,12 @@ button:active:not(:disabled) {
   text-align: left;
   font-size: 0.84rem;
 }
-.ff-chapter span:nth-child(2) {
+.ff-chapter span:last-of-type {
   flex: 1;
   overflow-wrap: anywhere;
 }
 .ff-chapter small,
-.ff-chapter span:first-child {
+.ff-chapter span:first-child:not(:only-of-type) {
   color: var(--ink-mute);
 }
 .ff-with-side #reader {

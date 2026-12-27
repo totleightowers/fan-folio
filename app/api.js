@@ -95,7 +95,7 @@ if (typeof window !== 'undefined') {
   };
 }
 
-function sqlAsync(query, args = []) {
+export function sqlAsync(query, args = []) {
   if (!asyncQueries) return sql(query, args);
   return new Promise((resolve, reject) => {
     const id = `q${++queryId}`;

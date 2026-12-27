@@ -86,7 +86,7 @@ async function storeEpubImages(workId, bytes) {
 
 const TAG_KINDS = [
   ['fandoms', 'fandom'], ['relationships', 'relationship'], ['characters', 'character'],
-  ['freeform', 'freeform'], ['warnings', 'warning'], ['categories', 'category'],
+  ['freeform', 'freeform'], ['warnings', 'warning'], ['categories', 'category'], ['series', 'series'],
 ];
 
 /*

@@ -88,7 +88,8 @@ for (const [label, before, after, expected] of [
 test('Android archives the skin before overwriting the work inside the save transaction', () => {
   const write = java.slice(java.indexOf('private void writeWork('), java.indexOf('private void keepAsVersion('));
   assert.ok(write.indexOf('archiveSkin(id,') >= 0);
-  assert.ok(write.indexOf('archiveSkin(id,') < write.indexOf('db.insertWithOnConflict("works"'));
+  for (const operation of ['db.update("works"', 'db.insertOrThrow("works"'])
+    assert.ok(write.indexOf('archiveSkin(id,') < write.indexOf(operation));
   for (const name of ['saveWork', 'saveEpub']) {
     const body = java.slice(java.indexOf(`public String ${name}(`), java.indexOf('\n        /**', java.indexOf(`public String ${name}(`)));
     assert.ok(body.indexOf('db.beginTransaction()') < body.indexOf('writeWork(w, id)'));

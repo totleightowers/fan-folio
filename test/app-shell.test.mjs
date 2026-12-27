@@ -1030,7 +1030,8 @@ test('a work offers to fetch itself again', () => {
 test('the shell archives chapters before it replaces them', () => {
   const java = nativeSource();
   const archiveAt = java.indexOf('archiveChapters(id, chapters)');
-  const deleteAt = java.indexOf('db.delete("chapters", "work_id = ?"');
+  const deleteAt = java.indexOf('clearChapters(id);', java.indexOf('private void writeWork('));
+  assert.match(java, /private void clearChapters\(String id\)[^]*?db\.delete\("chapters"/);
   assert.ok(archiveAt > 0, 'the shell archives at all');
   assert.ok(archiveAt < deleteAt, 'and does it before the rows are gone');
   assert.match(java, /insert\("chapter_versions"/, 'into the same table the other path uses');

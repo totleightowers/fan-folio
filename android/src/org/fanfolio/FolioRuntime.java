@@ -2239,17 +2239,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 String id = w.getString("workId");
                 if (wasDeleted(id)) return errorJson("that work was deleted");
 
-                boolean fromArchive = false;
-                try (Cursor c = db.rawQuery(
-                        "SELECT COALESCE(has_text, 0), COALESCE(source, '') FROM works "
-                      + "WHERE work_id = ?", new String[]{ id })) {
-                    if (c.moveToFirst()) {
-                        fromArchive = c.getInt(0) == 1 && !"epub".equals(c.getString(1));
-                    }
-                }
-
                 db.beginTransaction();
                 try {
+                    boolean fromArchive = false;
+                    try (Cursor c = db.rawQuery(
+                            "SELECT COALESCE(has_text, 0), COALESCE(source, '') FROM works "
+                          + "WHERE work_id = ?", new String[]{ id })) {
+                        if (c.moveToFirst()) {
+                            fromArchive = c.getInt(0) == 1 && (!"epub".equals(c.getString(1)) || w.has("legacyId"));
+                        }
+                    }
+                    if (w.has("legacyId")) mergeEpub(w, id);
                     if (fromArchive) {
                         keepAsVersion(id, w.optJSONArray("chapters"));
                         db.setTransactionSuccessful();
@@ -2289,6 +2289,58 @@ public class FolioRuntime extends android.content.ContextWrapper {
             } catch (Exception e) {
                 return errorJson(String.valueOf(e.getMessage()));
             }
+        }
+
+        // A linked EPUB imported by an earlier release used a local key and
+        // included its front pages in the numbering. Move its dependent rows
+        // in the same transaction as saving the corrected edition.
+        private void mergeEpub(org.json.JSONObject book, String id) throws org.json.JSONException {
+            String old = book.getString("legacyId");
+            org.json.JSONArray front = book.getJSONArray("frontMatter");
+            int shift = front.length(), count = book.getJSONArray("chapters").length();
+            if (!old.matches("epub-[a-z0-9]+") || !id.matches("[1-9][0-9]*") || shift < 1 || shift > 2 || count < 1)
+                throw new org.json.JSONException("Unexpected EPUB layout");
+            try (Cursor c = db.rawQuery(
+                    "SELECT c.html FROM chapters c JOIN works w ON w.work_id=c.work_id "
+                  + "WHERE w.work_id=? AND w.source='epub' AND w.chapter_count=? ORDER BY c.number LIMIT 2",
+                    new String[]{old, String.valueOf(count + shift + (book.optBoolean("hasClosingPage") ? 1 : 0))})) {
+                for (int i = 0; i < shift; i++)
+                    if (!c.moveToNext() || !front.getString(i).equals(c.getString(0)))
+                        throw new org.json.JSONException("The saved EPUB changed. Please retry.");
+            }
+            int total = book.getInt("readerCount");
+            db.execSQL("UPDATE reading SET chapter=CASE WHEN chapter IS NULL THEN NULL ELSE min(?,max(1,chapter-?)) END,"
+                + " offset=CASE WHEN chapter<=? THEN 0 ELSE offset END,"
+                + " chapters_read=min(?,max(0,chapters_read-?)), chapter_count=? WHERE work_id=?",
+                new Object[]{total, shift, shift, total, shift, total, old});
+            String winner = book.getBoolean("useLocal") ? old : id;
+            db.execSQL("UPDATE reading SET marked_later=(SELECT max(marked_later) FROM reading WHERE work_id IN (?,?)),"
+                + " completed_before=(SELECT max(completed_before) FROM reading WHERE work_id IN (?,?)) WHERE work_id=?",
+                new Object[]{old, id, old, id, winner});
+            if (old.equals(winner)) {
+                db.execSQL("UPDATE OR REPLACE reading SET work_id=? WHERE work_id=?", new Object[]{id, old});
+            } else {
+                db.execSQL("UPDATE OR IGNORE reading SET work_id=? WHERE work_id=?", new Object[]{id, old});
+            }
+            for (String table : new String[]{"reading_visits", "images", "skin_versions", "bookmarked_by"})
+                db.execSQL("UPDATE OR IGNORE " + table + " SET work_id=? WHERE work_id=?", new Object[]{id, old});
+            db.delete("bookmarked_by", "work_id=?", new String[]{old});
+            db.execSQL("UPDATE chapter_versions SET work_id=?, number=max(1,number-?) WHERE work_id=?",
+                new Object[]{id, shift, old});
+            db.execSQL("UPDATE OR IGNORE folio_records SET key=?,work_id=? WHERE key=?",
+                new Object[]{"cover:" + id, id, "cover:" + old});
+            org.json.JSONObject records = book.getJSONObject("rebased");
+            java.util.Iterator<String> keys = records.keys();
+            while (keys.hasNext()) {
+                String key = keys.next();
+                boolean global = "workspace".equals(key) || key.startsWith("collection:");
+                db.execSQL("INSERT OR REPLACE INTO folio_records(key,work_id,body,changed) VALUES (?,?,?,?)",
+                    new Object[]{key, global ? null : id, records.getJSONObject(key).toString(), System.currentTimeMillis()});
+            }
+            // Remove only the obsolete local entry. Do not mark the book as deleted.
+            clearChapters(old);
+            for (String table : new String[]{"work_fts", "tags", "images", "folio_records", "reading", "works"})
+                db.delete(table, "work_id=?", new String[]{old});
         }
 
         /**
@@ -2820,6 +2872,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
         }
     }
 
+    private void clearChapters(String id) {
+        /* Index entries are keyed on the chapter's rowid, so the old ones have
+           to go before the rows they point at do. */
+        try (Cursor c = db.rawQuery("SELECT id FROM chapters WHERE work_id = ?", new String[]{ id })) {
+            while (c.moveToNext()) {
+                db.delete("chapter_fts", "rowid = ?", new String[]{ String.valueOf(c.getLong(0)) });
+            }
+        }
+        db.delete("chapters", "work_id = ?", new String[]{ id });
+    }
+
     /** The work row, its tags, its chapters and their index entries. */
     private void writeWork(org.json.JSONObject w, String id) throws org.json.JSONException {
         android.content.ContentValues work = new android.content.ContentValues();
@@ -2853,7 +2916,9 @@ public class FolioRuntime extends android.content.ContextWrapper {
         work.put("downloaded_at", nowIso().substring(0, 10));
         work.put("has_text", 1);   // chapters follow, below
         archiveSkin(id, w.isNull("skin_css") ? "" : w.getString("skin_css"));
-        db.insertWithOnConflict("works", null, work, SQLiteDatabase.CONFLICT_REPLACE);
+        // Keep bookmark, history and visibility flags on a known library row.
+        if (db.update("works", work, "work_id=?", new String[]{id}) == 0)
+            db.insertOrThrow("works", null, work);
 
         db.delete("tags", "work_id = ?", new String[]{ id });
         org.json.JSONObject tags = w.optJSONObject("tags");
@@ -2890,14 +2955,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
          */
         archiveChapters(id, chapters);
 
-        /* Index entries are keyed on the chapter's rowid, so the old ones have
-           to go before the rows they point at do. */
-        try (Cursor c = db.rawQuery("SELECT id FROM chapters WHERE work_id = ?", new String[]{ id })) {
-            while (c.moveToNext()) {
-                db.delete("chapter_fts", "rowid = ?", new String[]{ String.valueOf(c.getLong(0)) });
-            }
-        }
-        db.delete("chapters", "work_id = ?", new String[]{ id });
+        clearChapters(id);
 
         for (int i = 0; chapters != null && i < chapters.length(); i++) {
             org.json.JSONObject ch = chapters.getJSONObject(i);
@@ -2948,7 +3006,12 @@ public class FolioRuntime extends android.content.ContextWrapper {
             v.put("words", ch.optInt("words"));
             v.put("reason", "epub");
             v.put("archived_at", now);
-            try { db.insert("chapter_versions", null, v); } catch (Exception ignored) { }
+            // Re-importing the same edition must not duplicate its entire text.
+            try (Cursor c = db.rawQuery("SELECT 1 FROM chapter_versions WHERE work_id=? AND number=? "
+                    + "AND reason='epub' AND html=? AND COALESCE(title,'')=? LIMIT 1",
+                    new String[]{workId, String.valueOf(i + 1), ch.optString("html"), ch.optString("title", "")})) {
+                if (!c.moveToFirst()) db.insertOrThrow("chapter_versions", null, v);
+            }
         }
     }
 

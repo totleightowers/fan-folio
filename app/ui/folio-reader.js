@@ -67,6 +67,8 @@ export function createReader(host) {
     activity = null,
     checkpoint = 0,
     previousFraction = 0;
+  const compactMeter = window.matchMedia('(max-width: 33rem)');
+  compactMeter.addEventListener('change', update);
   const tab = () => ws.get(work?.work_id);
   const at = () => ({ chapter: ch, y: window.scrollY, block: host.anchor() });
   const fraction = () =>
@@ -86,10 +88,12 @@ export function createReader(host) {
       return;
     }
     time.style.width = '';
-    time.textContent = p.chapterLeft
-      ? Math.ceil(p.chapterLeft / 240) + ' min · ' + p.left.toLocaleString() + ' words left'
-      : '';
-    time.title = p.chapterLeft + ' words in chapter · ' + Math.ceil(p.left / 240) + ' min in work';
+    const minutes = Math.ceil(p.left / 240);
+    const duration = minutes < 60 ? minutes + ' min'
+      : Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '');
+    const words = compactMeter.matches ? '' : ' · ' + p.left.toLocaleString() + ' words';
+    time.textContent = p.left ? duration + words + ' left' : '';
+    time.title = Math.ceil(p.chapterLeft / 240) + ' min left in chapter · ' + p.chapterLeft.toLocaleString() + ' words';
     slider.value = p.ratio * 100;
     $('#progress-bar').style.width = p.ratio * 100 + '%';
     if (!privateMode && !temporary && !origin && tab()) tab().pct = p.pct;
@@ -324,9 +328,8 @@ export function createReader(host) {
         .map((c) =>
           b(
             'jumpchapter:' + c.number,
-            '<span>' +
-              c.number +
-              '</span><span>' +
+            (c.title && c.title !== 'Chapter ' + c.number ? '<span>' + c.number + '</span>' : '') +
+              '<span>' +
               esc(c.title || 'Chapter ' + c.number) +
               '</span><small>' +
               Number(c.words || 0).toLocaleString() +

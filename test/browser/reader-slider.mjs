@@ -28,6 +28,10 @@ try {
   await page.click('#tabs [data-tab=library]');
   await page.click('#works .work-title-link:has-text("Eleven")');
   await check(1, 0);
+  const total = lengths.reduce((sum, n) => sum + n);
+  const minutes = Math.ceil(total / 240);
+  assert.equal(await page.locator('#ff-time').innerText(),
+    Math.floor(minutes / 60) + 'h ' + minutes % 60 + 'm · ' + total.toLocaleString() + ' words left');
   await page.click('#ff-sidebar [data-ff="jumpchapter:11"]');
   await check(11, 93);
   await page.evaluate(() => window.scrollTo(0, (document.documentElement.scrollHeight - innerHeight) * (66 / 7448)));
@@ -65,6 +69,8 @@ try {
   await check(11, 100);
   await slider.press('Home');
   await check(1, 0);
+  assert.doesNotMatch(await page.locator('#ff-time').innerText(), /words/);
+  assert.ok((await slider.boundingBox()).width > 120);
   assert.deepEqual(errors, []);
   console.log('Phone and tablet whole-work slider passed');
 } catch (e) {

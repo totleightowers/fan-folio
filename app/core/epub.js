@@ -107,7 +107,7 @@ export function countWords(text) {
 
 /** Attribute lookup that tolerates single quotes and attribute order. */
 function attr(tag, name) {
-  const m = tag.match(new RegExp(`\\b${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'));
+  const m = tag.match(new RegExp(`(?:^|\\s)${name}\\s*=\\s*("([^"]*)"|'([^']*)')`, 'i'));
   return m ? decodeEntities(m[2] ?? m[3]) : null;
 }
 
@@ -221,6 +221,83 @@ function resolve(base, href) {
   return parts.join('/');
 }
 
+// Some AO3 exporters use a linked title page, optional notes and a separate
+// chapter-N document for each chapter. Only trust the title link when the
+// package, title and chapter sequence agree. Links in notes can be other works.
+export function splitEdition(docs, title) {
+  const first = docs[0];
+  if (!first || !/(?:^|\/)titlepage\.x?html?$/i.test(first.href)) return null;
+  const heading = first.body.match(/^\s*<h[1-3]\b[^>]*>\s*<a\b([^>]*)>([\s\S]*?)<\/a>\s+by\s+/i);
+  if (!heading || htmlToText(heading[2]) !== title) return null;
+  const id = attr(heading[1], 'href')?.match(/^https?:\/\/(?:www\.)?archiveofourown\.org\/works\/([1-9]\d*)\/?$/i)?.[1];
+  if (!id) return null;
+
+  const hasNotes = /(?:^|\/)notes\.x?html?$/i.test(docs[1]?.href ?? '');
+  const start = hasNotes ? 2 : 1;
+  const last = docs.at(-1);
+  const ending = /(?:^|\/)endnotes\.x?html?$/i.test(last.href)
+    && /^\s*<div\b[^>]*\sid=["']work_endnotes["']/i.test(last.body) ? last.body : '';
+  const stories = docs.slice(start, ending ? -1 : undefined);
+  const fields = new Map(), links = new Map();
+  const info = first.body.split(/<div\b[^>]*>\s*Summary:/i)[0];
+  for (const p of tags(info, 'p')) {
+    const field = htmlToText(p.body).match(/^([^:]+):\s*([\s\S]+)$/);
+    if (!field) continue;
+    const key = field[1].toLowerCase();
+    fields.set(key, field[2]);
+    const names = tags(p.body, 'a').map(a => htmlToText(a.body)).filter(Boolean);
+    if (names.length && names.join(', ') === field[2]) links.set(key, names);
+  }
+  const stats = parseStats(['published', 'updated', 'completed', 'words', 'chapters']
+    .map(key => key + ': ' + (fields.get(key) || '')).join('\n'));
+  if (!stories.length || stories.length !== stats.chapters || stories.some((doc, i) => {
+    const open = doc.body.match(/^\s*<div\b[^>]*>/i);
+    return !open || attr(open[0], 'id') !== 'chapter-' + (i + 1)
+      || !/\bclass=["']userstuff module["']/i.test(doc.body);
+  })) return null;
+
+  const meta = { ...stats, rating: fields.get('rating') || null };
+  for (const [key, label] of [['fandoms', 'fandoms'], ['relationships', 'relationships'],
+    ['characters', 'characters'], ['warnings', 'archive warnings'], ['categories', 'categories'],
+    ['freeform', 'additional tags'], ['series', 'series']]) {
+    if (fields.has(label)) meta[key] = links.get(label) || fields.get(label).split(/,\s+/).filter(Boolean);
+  }
+  const opening = hasNotes ? cleanPointers(docs[1].body) : '';
+  const chapters = stories.map((doc, i) => {
+    const html = (i === 0 ? opening : '') + storyHtml(doc.body)
+      + (i === stories.length - 1 ? ending : '');
+    return chapterOf(doc, html);
+  });
+  if (chapters.some(c => !c.text)) return null;
+  return { ...meta, workId: id, chapters, words: chapters.reduce((sum, c) => sum + c.words, 0),
+    frontMatter: docs.slice(0, start).map(d => d.body), hasClosingPage: !!ending };
+}
+
+// Only the generated cross-reference is redundant. Keep actual author notes,
+// summaries, bylines and all chapter text, including nested work skins.
+function cleanPointers(html) {
+  return html
+    .replace(/<p(?:\s+class=["']jump["'])?>\s*\(See the end of the (?:work|chapter) for\s+(?:<a href=["']#(?:work|chapter_\d+)_endnotes["']>)?(?:more )?notes(?:<\/a>)?\.\)\s*<\/p>/gi, '')
+    .replace(/<div\b[^>]*\sclass=["']notes module["'][^>]*>\s*<h3\b[^>]*>\s*Notes:\s*<\/h3>\s*<\/div>/gi, '').trim();
+}
+
+function storyHtml(body) {
+  const start = body.indexOf('<!--main content-->');
+  if (start < 0) return body;
+  const before = cleanPointers(body.slice(0, start))
+    .replace(/<h3\s+class=["']title["']>[\s\S]*?<\/h3>/i, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/<div\s+class=["']chapter preface group["']>\s*<\/div>/gi, '');
+  const story = body.slice(start).replace(/<h3\b[^>]*class=["']landmark heading["'][^>]*>\s*Chapter Text\s*<\/h3>/i, '');
+  return before + story;
+}
+
+function chapterOf(d, html) {
+  const title = htmlToText(d.body.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] ?? '') || null;
+  const text = htmlToText(html);
+  return { index: d.index, href: d.href, title, html, text, words: countWords(text) };
+}
+
 export async function parseEpub(bytes) {
   const files = await readZip(bytes);
   const decode = (name) => {
@@ -251,7 +328,6 @@ export async function parseEpub(bytes) {
     .map(({ attrs }) => manifest.get(attr(attrs, 'idref')))
     .filter((item) => item && /xhtml|html/.test(item.type || ''));
 
-  const chapters = [];
   let workId = null;
   let preface = {};
 
@@ -264,6 +340,11 @@ export async function parseEpub(bytes) {
     docs.push({ index, href: item.href, html, body: bodyOf(html) });
   }
 
+  const split = splitEdition(docs, textOf(metadata, 'dc:title'));
+  if (split) {
+    workId = split.workId;
+    preface = split;
+  }
   for (const d of docs) {
     if (workId !== null) break;
     const found = findWorkId(d.html);
@@ -306,13 +387,7 @@ export async function parseEpub(bytes) {
   const chapterDocs = marked.length
     ? marked
     : docs.filter((d) => !/\bid="(preface|afterword)"/i.test(d.body));
-
-  for (const d of chapterDocs) {
-    const title = htmlToText(d.body.match(/<h[1-3][^>]*>([\s\S]*?)<\/h[1-3]>/i)?.[1] ?? '') || null;
-    const text = htmlToText(d.body);
-    if (!text) continue;
-    chapters.push({ index: d.index, href: d.href, title, html: d.body, text, words: countWords(text) });
-  }
+  const chapters = split?.chapters ?? chapterDocs.map(d => chapterOf(d, d.body)).filter(c => c.text);
 
   // When this file was made — i.e. the moment AO3's version was captured.
   // This is the only honest answer to "is our copy current?": comparing AO3's
@@ -328,7 +403,7 @@ export async function parseEpub(bytes) {
   return {
     ...(cover ? { cover } : {}),
     workId,
-    downloadedAt: downloadedAt ? downloadedAt.slice(0, 10) : null,
+    downloadedAt: downloadedAt ? downloadedAt.slice(0, 10) : split?.updated ?? null,
     title: textOf(metadata, 'dc:title'),
     authors: tags(metadata, 'dc:creator').map((t) => decodeEntities(t.body).trim()).filter(Boolean),
     summary: textOf(metadata, 'dc:description') ? htmlToText(textOf(metadata, 'dc:description')) : null,
