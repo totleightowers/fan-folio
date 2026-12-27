@@ -23,7 +23,16 @@ def shell(*args):
 
 
 def screen():
-    shell("uiautomator", "dump", "/data/local/tmp/display.xml")
+    # The emulator can reclaim the inspector during a cold WebView start.
+    # Retry only the read, never the tap or the import.
+    for attempt in range(3):
+        try:
+            shell("uiautomator", "dump", "/data/local/tmp/display.xml")
+            break
+        except subprocess.CalledProcessError as error:
+            if error.returncode != 137 or attempt == 2:
+                raise
+            time.sleep(2)
     nodes = ElementTree.fromstring(shell("cat", "/data/local/tmp/display.xml"))
     return [(label.strip(), node.get("bounds")) for node in nodes.iter("node")
             for label in (node.get("text"), node.get("content-desc")) if label]

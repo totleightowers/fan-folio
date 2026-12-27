@@ -24,7 +24,7 @@ export async function storedEdition(query, id) {
     language: row.language, downloadedAt: book.updated || row.downloaded_at };
 }
 
-export function remapEpubRecords(old, id, shift, count, workspace, positions, records, useLocal) {
+export function remapEpubRecords(old, id, shift, count, workspace, positions, records, useLocal, archiveChapter) {
   const chapter = n => Math.min(count, Math.max(1, n - shift));
   const location = entry => entry.chapter <= shift
     ? { ...entry, chapter: 1, y: 0, block: null }
@@ -36,6 +36,7 @@ export function remapEpubRecords(old, id, shift, count, workspace, positions, re
   if (local) {
     const tab = existing && !useLocal ? { ...existing } : { ...local, id, chapter: chapter(local.chapter || 1), count,
       back: (local.back || []).map(location), forward: (local.forward || []).map(location) };
+    if (!useLocal && archiveChapter) tab.chapter = Math.min(count, archiveChapter);
     tab.pin = !!(local.pin || existing?.pin);
     delete tab.pct;
     const seen = new Set();

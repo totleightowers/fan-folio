@@ -827,6 +827,7 @@ export function createFolio(host) {
   init();
   return {
     reader,
+    refreshTabs,
     setBrowse(data) {
       browse = data;
       if (showing() === 'explore') paintExplore();

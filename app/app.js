@@ -4237,12 +4237,12 @@ async function repairEdition(old, book) {
   const shift = book.frontMatter.length;
   const [target] = await sqlAsync(`SELECT w.has_text,w.chapter_count,r.chapter FROM works w
     LEFT JOIN reading r ON r.work_id=w.work_id WHERE w.work_id=?`, [id]);
-  const count = target?.has_text ? target.chapter_count : book.chapters.length;
+  const count = (target?.has_text && target.chapter_count) || book.chapters.length;
   // Opening a title page must never reset progress in an existing archive copy.
   const localChapter = positions[old]?.chapter ?? (await sqlAsync(
     'SELECT chapter FROM reading WHERE work_id=?', [old]))[0]?.chapter;
   const useLocal = !target?.chapter || (localChapter > shift && localChapter - shift > target.chapter);
-  const rebased = remapEpubRecords(old, id, shift, count, workspace, positions, records, useLocal);
+  const rebased = remapEpubRecords(old, id, shift, count, workspace, positions, records, useLocal, target?.chapter);
   const result = saveEpub({ ...payloadFromEpub(book, book.title), legacyId: old,
     readerCount: count, hasClosingPage: book.hasClosingPage, useLocal, frontMatter: book.frontMatter, rebased });
 
@@ -4259,8 +4259,9 @@ async function repairEdition(old, book) {
   for (const place of [nowReading, current, ...stack.entries.map(e => e.params)]) {
     if (place?.workId !== old) continue;
     place.workId = id;
-    if (place.chapter) place.chapter = Math.min(count, Math.max(1, place.chapter - shift));
+    if (place.chapter) place.chapter = Math.min(count, Math.max(1, useLocal ? place.chapter - shift : target.chapter));
   }
+  if (rebased.workspace) folio.refreshTabs();
   paintNowReading();
   return result;
 }
