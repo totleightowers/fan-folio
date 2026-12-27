@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.11](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.11/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download Preview alpha.12](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.12/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -10,6 +10,14 @@ For a first install, follow these steps.
 2. Install the preview APK and open **Fan Folio Preview**. Its Android package is `org.fanfolio.v6preview`.
 3. On the first screen, choose **Import your library** and pick the backup. Leave v3 installed. The preview has separate storage, settings and sign-in. The first preview import pauses copied jobs and disables automatic downloads.
 4. Back up Preview separately before removing it. Changes in Preview do not sync back to v3. Choose a different backup filename to keep both copies.
+
+### Repairing earlier EPUB imports
+
+In Preview, open **Settings → Library & backup → Repair EPUBs**. This checks older local imports for a linked AO3 title page and a matching sequence of chapters. It works offline from the saved books. You can run it again safely.
+
+When the library already has a downloaded copy, it stays in the reader and the EPUB appears under **Earlier versions**. Otherwise the corrected EPUB becomes the readable copy. The repair moves reading places, annotations, visits, tabs and collection memberships to the AO3 work. If both copies have reading progress, the later chapter wins, with ties going to the existing AO3 entry.
+
+New imports recognize this layout automatically. The chapter list skips the title page and standalone note pages. Opening and closing notes stay with the story. Unrelated EPUBs and books without a verified work link are left alone by the repair.
 
 ### Importing a large backup
 
