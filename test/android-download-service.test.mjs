@@ -37,6 +37,7 @@ public class ServiceCheck {
     }
   }
   void interrupted(){interruptedCount++;}
+  void reportInterruption(){interruptedCount++;}
   void hold(){holds++;} void release(){releases++;} void standDown(){stops++;}
   boolean denied;
   void startForegroundWith(String text, boolean paused){if(denied) throw new IllegalStateException(); foreground++;}

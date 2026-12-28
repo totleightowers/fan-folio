@@ -34,12 +34,13 @@ def events():
 
 
 def wait(event, timeout=75, after=0, **fields):
+    names = (event,) if isinstance(event, str) else event
     deadline = time.monotonic() + timeout
     while time.monotonic() < deadline:
         records = events()
         for i, record in enumerate(records[after:], start=after):
-            if record["event"] == event and all(record["data"].get(k) == v for k, v in fields.items()):
-                print("Observed", event, fields, "pid", record["pid"], flush=True)
+            if record["event"] in names and all(record["data"].get(k) == v for k, v in fields.items()):
+                print("Observed", record["event"], fields, "pid", record["pid"], flush=True)
                 return i + 1
         time.sleep(1)
     raise AssertionError((event, fields, "not seen after", after))
@@ -119,25 +120,44 @@ def run():
     shell("touch", FILES + "/proceed")
     first = wait("queue_progress", 30, stopped, added=1)
     second = wait("fixture_request", 165, first, number=2)
+    reopened = False
     if SCENARIO == "renderer":
         wait("fixture_renderer_termination", 15, second, requested=True)
         lost = wait("renderer_gone", 15, second)
     else:
         wait("fixture_process_exit", 10, second)
         lost = wait("service_command", 65, second, restart=True)
+        decision = wait(("foreground_started", "foreground_denied"), 15, lost)
+        result = events()[decision - 1]
+        if result["event"] == "foreground_denied":
+            # Some Android 15 builds refuse a sticky restart. Only an explicit
+            # platform refusal may take this path. A stalled worker still fails.
+            assert result["data"]["exceptionClass"] == "android.app.ForegroundServiceStartNotAllowedException"
+            lost = wait("service_destroy", 15, decision)
+            journal = events()
+            assert not any(r["event"] in ("activity_resume", "wake_acquired", "fixture_request")
+                           for r in journal[second:])
+            print("Android denied the background restart. Reopening the app to continue the saved queue.")
+            reopened = True
+            start_reader()
+            wait("foreground_started", 30, lost, paused=False)
     wait("js_ready", 60, lost)
     final = wait("queue_progress", 165, lost, added=2)
     wait("wake_released", 35, final)
     wait("service_destroy", 35, final)
     journal = events()
-    assert not any(r["event"] == "activity_resume" for r in journal[stopped:])
+    assert sum(r["event"] == "activity_resume" for r in journal[stopped:]) == int(reopened)
+    assert sum(r["event"] == "foreground_denied" for r in journal) == int(reopened)
     assert not any(r["event"] in ("fixture_unexpected_request", "uncaught_exception", "watchdog_interrupted",
                                   "js_error", "js_rejection") for r in journal)
     requests = [r["data"]["number"] for r in journal if r["event"] == "fixture_request"]
     assert requests == [1, 2, 2], requests
     assert (journal[first - 1]["pid"] != journal[final - 1]["pid"]) == (SCENARIO == "process")
-    print("Both works completed in background. Only the interrupted request repeated.")
-    start_reader()
+    if reopened:
+        print("Both works completed after reopening. Only the interrupted request repeated.")
+    else:
+        print("Both works completed in background. Only the interrupted request repeated.")
+        start_reader()
     verify()
 
 

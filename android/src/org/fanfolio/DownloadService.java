@@ -93,6 +93,10 @@ public class DownloadService extends Service {
 
     private void interrupted() {
         DownloadDiagnostics.event("watchdog_interrupted", "heartbeatAgeMs", android.os.SystemClock.elapsedRealtime() - lastHeartbeat);
+        reportInterruption();
+    }
+
+    private void reportInterruption() {
         ensureChannel(CHANNEL_DONE, "Finished", "Download outcomes and interruptions.");
         Notification.Builder note = Build.VERSION.SDK_INT >= 26
                 ? new Notification.Builder(this, CHANNEL_DONE) : new Notification.Builder(this);
@@ -230,7 +234,7 @@ public class DownloadService extends Service {
             // Android may refuse promotion even after delivering a sticky
             // restart. Leave the persisted queue for the next foreground open.
             DownloadDiagnostics.failure("foreground_denied", denied);
-            interrupted();
+            reportInterruption();
             return false;
         }
     }

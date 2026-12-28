@@ -56,7 +56,7 @@ jobs:
       - name: Wait for the emulator
         run: |
           timeout 180 adb wait-for-device || { tail -100 "$RUNNER_TEMP/emulator.log"; exit 1; }
-          for attempt in {1..90}; do
+          for _ in {1..90}; do
             if [[ "$(adb shell getprop sys.boot_completed | tr -d '\r')" == 1 ]]; then break; fi
             sleep 2
           done

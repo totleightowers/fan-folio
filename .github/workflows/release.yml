@@ -80,9 +80,11 @@ jobs:
           cd android && ./build.sh
 
       - name: Release notes
+        env:
+          FOLIO_VERSION: ${{ steps.version.outputs.name }}
         run: |
           {
-            if [[ "${{ steps.version.outputs.name }}" == *-* ]]; then
+            if [[ "$FOLIO_VERSION" == *-* ]]; then
               echo "Fan Folio Preview installs alongside stable. Import a backup copy. Reading changes stay in Preview."
             else
               echo "Back up your library before installing this update over stable."
