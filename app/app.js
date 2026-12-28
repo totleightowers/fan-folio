@@ -6927,37 +6927,69 @@ addEventListener('scroll', () => {
  * So the place is remembered as a paragraph and how far into it you had got,
  * and that survives a fold, an unfold and a change of type size alike.
  */
-function blockAtTop() {
-  const blocks = $('#workskin .userstuff')?.children;
+function blockAtTop(edge = 0) {
+  let blocks = $('#workskin .userstuff')?.children;
   if (!blocks) return null;
-  // Plain prose flows in document order. Skip paragraphs above the viewport
-  // without forcing a layout read for each one. Work skins may rearrange them.
-  let start = 0;
-  if ($('#workskin').classList.contains('plain-prose')) {
-    let end = blocks.length;
-    while (end - start > 12) {
-      const mid = (start + end) >>> 1;
-      const box = blocks[mid].getBoundingClientRect();
-      if (!box.height) break;
-      if (box.bottom <= 0) start = mid + 1;
-      else end = mid;
+  const plain = $('#workskin').classList.contains('plain-prose');
+  // Imported chapters can wrap hundreds of paragraphs in a single div.
+  // Keep the outer index for older saves and follow the wrappers to the prose.
+  let anchor = null;
+  for (let depth = 0; depth < 16 && blocks.length; depth++) {
+    let start = 0;
+    if (plain) {
+      let end = blocks.length;
+      while (end - start > 12) {
+        const mid = (start + end) >>> 1;
+        const box = blocks[mid].getBoundingClientRect();
+        if (!box.height) break;
+        if (box.bottom <= edge) start = mid + 1;
+        else end = mid;
+      }
     }
-  }
-  for (let i = start; i < blocks.length; i++) {
-    const box = blocks[i].getBoundingClientRect();
-    if (box.bottom > 0) {
-      return { index: i, within: box.height ? -box.top / box.height : 0 };
+    let child;
+    for (let i = start; i < blocks.length; i++) {
+      const box = blocks[i].getBoundingClientRect();
+      if (!box.height || box.bottom <= edge) continue;
+      const within = (edge - box.top) / box.height;
+      if (!anchor) anchor = { index: i, within };
+      else {
+        (anchor.path ??= []).push(i);
+        anchor.within = within;
+      }
+      child = blocks[i];
+      break;
     }
+    if (!child?.matches('div, section, article, blockquote, ol, ul, li')) break;
+    blocks = child.children;
   }
-  return null;
+  return anchor;
 }
 
-function returnToAnchor(anchor) {
+function returnToAnchor(anchor, edge = 0) {
   if (!anchor) return;
-  const block = $('#workskin .userstuff')?.children[anchor.index];
+  let block = $('#workskin .userstuff')?.children[anchor.index];
+  if (Array.isArray(anchor.path)) {
+    for (const i of anchor.path) block = block?.children[i];
+  }
   if (!block) return;
   const box = block.getBoundingClientRect();
-  window.scrollTo(0, Math.max(0, window.scrollY + box.top + anchor.within * box.height));
+  window.scrollTo(0, Math.max(0, window.scrollY + box.top + anchor.within * box.height - edge));
+}
+
+// Focus and comparison can change the column width without a window resize.
+// Keep the first visible passage just below the controls in both layouts.
+function reflowReader(change) {
+  const edge = () => {
+    const bar = $('#bar').getBoundingClientRect().bottom;
+    const dock = $('#chapnav').getBoundingClientRect();
+    return dock.top <= bar + 2 ? Math.max(bar, dock.bottom) : bar;
+  };
+  const anchor = window.scrollY > 0 ? blockAtTop(edge()) : null;
+  change();
+  if (anchor) returnToAnchor(anchor, edge());
+  chromeLastY = window.scrollY;
+  readerAnchor = blockAtTop();
+  updateProgress();
 }
 
 /*
@@ -6969,9 +7001,11 @@ function onScreenResized() {
   for (const r of $$('.rail')) markOverflow(r);
   if ($('#reader').hidden || !current.workId) return;
   const anchor = readerAnchor;
+  const text = $('#workskin').firstElementChild;
   // after the reflow, not during it
   requestAnimationFrame(() => requestAnimationFrame(() => {
-    returnToAnchor(anchor);
+    if ($('#reader').hidden || $('#workskin').firstElementChild !== text || readerSearchOpen) return;
+    if (anchor && anchor.within >= 0) returnToAnchor(anchor);
     updateProgress();
   }));
 }
@@ -7666,7 +7700,7 @@ async function start() {
 const folio = createFolio({
   prefs, toast, openWork, openChapter, openLibraryAs, goToTab, showing, view, applyPrefs,
   positions, openSheet, filterParams, setLibraryDensity, openTag, archivePage,
-  back: goBack, anchor: blockAtTop,
+  back: goBack, anchor: blockAtTop, reflowReader, returnToAnchor,
   discoverable(works) {
     const ids = works.map(w => w.workId);
     const gone = deletedAmong(ids);

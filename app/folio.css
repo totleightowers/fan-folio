@@ -916,6 +916,7 @@ button:active:not(:disabled) {
   padding: 0.4rem;
 }
 .ff-meter {
+  container-type: inline-size;
   width: 100%;
   padding: 0 0.5rem;
   font: 500 0.72rem/1.35 system-ui;
@@ -931,6 +932,17 @@ button:active:not(:disabled) {
 }
 .ff-meter small {
   font: inherit;
+}
+/* A tablet comparison pane can be narrower than a phone. */
+@container (max-width: 33rem) {
+  #ff-words {
+    display: none;
+  }
+}
+@container (max-width: 22rem) {
+  #ff-published {
+    display: none;
+  }
 }
 #ff-exit,
 #ff-selection {
@@ -952,6 +964,15 @@ button:active:not(:disabled) {
   margin: auto;
   max-width: 36rem;
   padding: 0.4rem;
+}
+[data-dock$='top'] #ff-finder:not([hidden]) ~ #chapnav {
+  visibility: hidden;
+}
+.ff-with-side #ff-finder {
+  left: calc(var(--ff-side) + 0.35rem);
+}
+.ff-split #ff-finder {
+  right: calc(50% + 0.35rem);
 }
 #ff-finder input {
   flex: 1;
@@ -1032,6 +1053,9 @@ button:active:not(:disabled) {
   width: 50%;
   border: 0;
   border-left: 1px solid var(--line);
+}
+#ff-second > .ff-between strong {
+  overflow-wrap: anywhere;
 }
 #ff-comparison {
   padding: 1rem var(--read-margin);
@@ -1116,7 +1140,7 @@ button:active:not(:disabled) {
 }
 @media (max-width: 22.5rem) {
   #chapnav #to-work,
-  #chapnav #ff-find {
+  #chapnav #chappos svg {
     display: none;
   }
   #ff-time {

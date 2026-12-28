@@ -67,8 +67,7 @@ export function createReader(host) {
     activity = null,
     checkpoint = 0,
     previousFraction = 0;
-  const compactMeter = window.matchMedia('(max-width: 33rem)');
-  compactMeter.addEventListener('change', update);
+  const wide = matchMedia('(min-width:44.01rem)');
   const tab = () => ws.get(work?.work_id);
   const at = () => ({ chapter: ch, y: window.scrollY, block: host.anchor() });
   const fraction = () =>
@@ -78,21 +77,24 @@ export function createReader(host) {
   function showPosition(chapter, f, preview = false) {
     const p = scale.measure(chapter, f);
     const label = p.pct + '%' + (!archived && !work.complete ? ' published' : '');
-    $('#ff-place').textContent = label;
+    $('#ff-percent').textContent = p.pct + '%';
+    $('#ff-published').hidden = archived || !!work.complete;
     slider.setAttribute('aria-valuetext', label + ', chapter ' + chapter);
     const time = $('#ff-time');
     if (preview) {
       // Keep the track under the finger when the time estimate changes width.
       if (!time.style.width && time.offsetWidth) time.style.width = time.offsetWidth + 'px';
-      time.textContent = 'Chapter ' + chapter;
+      $('#ff-duration').textContent = 'Ch. ' + chapter;
+      $('#ff-remaining').hidden = true;
       return;
     }
     time.style.width = '';
     const minutes = Math.ceil(p.left / 240);
     const duration = minutes < 60 ? minutes + ' min'
       : Math.floor(minutes / 60) + 'h' + (minutes % 60 ? ' ' + minutes % 60 + 'm' : '');
-    const words = compactMeter.matches ? '' : ' · ' + p.left.toLocaleString() + ' words';
-    time.textContent = p.left ? duration + words + ' left' : '';
+    $('#ff-duration').textContent = p.left ? duration : '';
+    $('#ff-remaining').hidden = !p.left;
+    $('#ff-words').textContent = ' · ' + p.left.toLocaleString() + ' words';
     time.title = Math.ceil(p.chapterLeft / 240) + ' min left in chapter · ' + p.chapterLeft.toLocaleString() + ' words';
     slider.value = p.ratio * 100;
     $('#progress-bar').style.width = p.ratio * 100 + '%';
@@ -611,13 +613,14 @@ export function createReader(host) {
           privateMode,
           visitId: tab()?.visit,
         });
+      else if (start.block && start.block.within >= 0) host.returnToAnchor(start.block);
       else window.scrollTo(0, start.y);
       if (!privateMode && isReading() && !origin && (findToken === token || findToken === token + 1))
         host.resumeTracking();
     }
   }
   function focus() {
-    html.classList.toggle('ff-focus-mode');
+    host.reflowReader(() => html.classList.toggle('ff-focus-mode'));
     $('#ff-exit').hidden = !html.classList.contains('ff-focus-mode');
   }
   function back() {
@@ -630,7 +633,7 @@ export function createReader(host) {
       return true;
     }
     if (!$('#ff-second').hidden) {
-      unsplit();
+      host.reflowReader(unsplit);
       return true;
     }
     return false;
@@ -642,16 +645,22 @@ export function createReader(host) {
     $('#ff-second').replaceChildren();
     paintSide();
   }
+  wide.addEventListener('change', () => {
+    // The window resize handler restores the pre-rotation paragraph.
+    if (!wide.matches && isReading() && !$('#ff-second').hidden) unsplit();
+  });
   async function split(id, version) {
     const token = ++splitToken;
     const w = await api('/api/works/' + id);
     const num = tab()?.id === id ? ch : ws.get(id)?.chapter || 1;
     const other = await api('/api/works/' + id + (version ? '/versions/' + version : '/chapters/' + num));
-    if (token !== splitToken || !isReading()) return;
+    if (token !== splitToken || !isReading() || !wide.matches) return;
     const pane = $('#ff-second');
-    pane.hidden = false;
-    html.classList.add('ff-split');
-    paintSide();
+    host.reflowReader(() => {
+      pane.hidden = false;
+      html.classList.add('ff-split');
+      paintSide();
+    });
     pane.innerHTML =
       '<div class="ff-between"><strong>' +
       esc(w.title) +
@@ -749,7 +758,7 @@ export function createReader(host) {
       case 'period':
         return dashboard('statistics', id === 'year');
       case 'split': {
-        if (!matchMedia('(min-width:44.01rem)').matches)
+        if (!wide.matches)
           return toast('Use a wider window to compare stories.');
         const versions = await api('/api/works/' + work.work_id + '/versions');
         return openPanel(
@@ -770,7 +779,7 @@ export function createReader(host) {
       case 'old':
         return split(work.work_id, id);
       case 'unsplit':
-        return unsplit();
+        return host.reflowReader(unsplit);
     }
   }
   finder.innerHTML =
