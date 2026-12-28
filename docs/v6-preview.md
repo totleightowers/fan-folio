@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.12](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.12/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download Preview alpha.13](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.13/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -37,6 +37,8 @@ Alpha.11 shows which jobs are running, how many are waiting and the countdown be
 
 A subscribed-author check waits behind the current job before scanning more pages. The lightning bolt lets a waiting job share turns with the current one. Pause the current job to give the next one priority. Each WIP counts as checked when its download, comparison or skip finishes. Reading an author's list can add many pending works without increasing the download count.
 
+Preview updates the existing download notification as the count changes. If Android stops the app and refuses to restart the download service, Preview keeps the queue and posts **Downloads interrupted** when notifications are allowed. Open Preview to resume. The normal AO3 request spacing still applies.
+
 ## Import recommendations
 
 Share a public X/Twitter post to Preview or paste its link under **+ → Add link**. Alpha.10 removes the 100-check limit for threads and reply pages. Preview uses FxEmbed to collect AO3 links in public quotes and read the author's replies when a list branches. It follows linked threads through level four and continues through level six for the original author's nested lists. The shared thread counts as level one.
@@ -53,11 +55,13 @@ Preview asks the reader to save your place when Android pauses it. If Android re
 
 The percentage and slider show progress through all published chapters, weighted by word count when available. Drag to preview the destination chapter and release to jump there. For an archived chapter, the slider stays within that copy.
 
+Focus and side-by-side reading keep the same paragraph in view, including inside nested EPUB sections. Narrowing the window to phone size closes comparison and leaves the other work in its tab. The progress bar shortens its labels to fit the space available. Find stays accessible even with the controls at the top.
+
 The reader's **⋯** menu offers bookmarks, notes, position history, focus mode and comparison on wide screens. Select a passage to highlight it. Use the dock's magnifying glass to find text across chapters and close Find to return to your place. Private reading keeps the work out of tabs, local visits, progress and reading statistics. Explicit online actions still use the signed-in account.
 
 ## Browse and customise
 
-- **Explore** starts with your local library. The AO3 tab shows your sign-in state and uses the same request queue as downloads. A countdown appears while AO3 requests are spaced out. Results respect removals and author blocks, including the library rule for collaborations. Changing accounts clears the previous search.
+- **Explore** starts with your local library. The AO3 tab shows your sign-in state and uses the same request queue as downloads. A countdown appears while AO3 requests are spaced out. Results respect removals and author blocks, including the library rule for collaborations. Changing accounts clears the previous search. A late response from the previous Explore session cannot save a new copy or reopen the tab. Previously saved works stay in your library after sign-out.
 - Choose **Explore → AO3** to search by title, author, fandom, relationship or word count. Select a completion status and sort by date updated, words, kudos, bookmarks, comments or hits. **More filters** includes characters, additional tags, crossovers, single chapters, kudos and update dates. Previous and Next keep the submitted search until you select **Search AO3** again. **Clear** cancels a queued search and resets the form.
 - Choose **Read** or **Background tab** to save a local copy and open it. Works marked **Saved** reuse the local copy. Background tabs keep your current place until you switch.
 - Use a work’s **⋯ → Choose cover image** to set artwork. Preview stores the resized cover with your library. Choose **Restore illustrated cover** to remove it.
@@ -82,11 +86,22 @@ Beta 1 is the first daily-use milestone. It keeps the Preview package and separa
 - [x] Verify import, two transfers of the same reading data, cancellation and retry of Save, export and restoration through the Android 15 document picker. The [signed alpha.8 rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51782982259) checked each copy for database integrity, unchanged story text, local metadata, both notes, the newer chapter and offset, and exactly one copy of each visit.
 - [x] Fix clipped sort and completion options on narrow phones and tablets in alpha.9.
 - [x] Verify [background download recovery on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/51957763966) after a critical memory warning and either WebView renderer loss or app process death.
+- [x] Review reader feedback and the phone and tablet layouts in Linen and Charcoal. Check 320, 390, 832 and 1225 pixel widths, 19 and 34 pixel text, top and floating controls, comparison, Find and reopening at the saved paragraph.
+- [x] Exercise a [simulated signed-in session on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/52214403179/job/161465520403). The test uses the real WebView cookie store and simulated archive responses. It checks that both search and download send the test cookie, that a cold start reopens the saved story offline and that a search after sign-out and restart sends no session cookie.
 - [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
 - [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
-- [ ] Incorporate reader feedback and review the phone and tablet layouts, light and dark themes and large text before freezing the interface.
+
+### Remaining Beta 1 device checks
+
+Use a copy of the library and keep the original backup untouched. Record the Preview build, device, Android and WebView versions and free storage. Keep titles, account details and cookies out of reports.
+
+1. **Library and reading.** Compare the work count and a few known notes, covers and reading positions before and after import. Time cold launch to usable Home, opening a long chapter and switching between two open tabs. Repeat each five times, recording the median and slowest result. Record whether the first tap gets immediate visual feedback.
+2. **Interruption and recovery.** In a disposable Preview installation, interrupt a second import during copying. Reopen and verify the existing library before retrying. Start downloads with a chapter open and a second tab pinned. Background the app, use other apps under memory pressure, then return. Check progress, the same chapter, tab order and duplicate downloads. Record any **Downloads interrupted** notification and whether reopening resumes the job.
+3. **Live Explore.** Sign in to AO3 in Preview. Search for a restricted work that has no saved copy. Open it and let the download finish. With networking off, close and reopen Preview and read another chapter. Restore networking, sign out, reopen Preview and check for **Public works**. Repeat the search and verify that the restricted result is absent. The saved copy should remain readable from Library.
 
 ### Performance and upgrade checks
+
+For alpha.13, ten fresh Chromium contexts after one warm-up used an isolated 2.5 GB library copy on the local server. At 1225 × 1100 the median time from navigation to the first Home reading card was 550 ms. Opening a tab with a synthetic 1,000-paragraph chapter (about 50,000 words) took 298 ms. Switching to a 60-paragraph chapter took 57 ms and switching back took 150 ms. Tab timings run from tap to the first frame with the expected paragraph. This measures the browser and local server. The Android bridge, device storage and 11 GB library still need a separate run.
 
 On a private 2.5 GB library copy, the median time to the Home reading card fell from 2,249 ms in alpha.5 to 509 ms in alpha.6. Library rows appeared in 106 ms after a tap, down from 130 ms. Chapter text took 195 ms versus 187 ms in alpha.5. These are ten fresh Chromium sessions per build on the local server. Timing ends on the first animation frame with the requested content present. Android startup and a larger library still need measurements on a device.
 
@@ -100,6 +115,10 @@ Two fresh Android 15 emulators each started a two-story download with chapter 2 
 
 The workflow builds a temporary APK with an offline HTTP interceptor for synthetic stories. The download queue, Android service and SQLite storage run as usual. The test injects the warning and interruptions. Actual memory exhaustion, battery restrictions and the 11 GB library still need device testing.
 
+In the [alpha.13 renderer recovery check](https://github.com/totleightowers/fan-folio/actions/runs/52214403179/job/161465520654), both downloads finished in the background. On return, the rebuilt WebView displayed the saved second chapter. The [upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/52213848985) also covered EPUB repair, duplicate handling and the earlier signed Preview document picker round trip.
+
+In the [alpha.13 Android process recovery check](https://github.com/totleightowers/fan-folio/actions/runs/52214403179/job/161465520775), Android refused to restart the foreground service after process death. Preview reported an interruption and stopped without crashing or taking a wake lock. Reopening resumed the queue. Only the interrupted request repeated. The database, active chapter, pinned tab, tab order and visit count passed verification.
+
 ## Remaining checks before stable
 
 The automated tests exercise the SQLite merge, the native transfer and recovery logic, and the shared interface. Browser tests use a simulated archive connection. Run the device checks with separate backup files, keeping the original v3 installation and library intact.
@@ -109,8 +128,8 @@ The automated tests exercise the SQLite merge, the native transfer and recovery 
 | Installation and upgrade | Signed Preview updates through alpha.8 alongside v3 and simulated stable upgrade on Android 15 | Repeat with a production-sized test library and the final release candidate on a physical device. |
 | Large libraries | 11 GiB simulated stream, incomplete files, database merges and a small Android picker round trip | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
 | Transfer | Repeated transfers, missing chapters, conflicting places and visits, including a two-copy Android 15 test | On a physical device, confirm that queued jobs and the signed-in session survive the transfer. |
-| Reading | Tab order, pins, paragraph restoration, private reading, renderer recovery and Android 15 process restart and rotation | Test low memory, rotation and returning during downloads on a physical device. Verify that closing Find restores the original place. |
+| Reading | Tab order, pins, nested EPUB paragraphs, Find, focus, comparison, private reading, renderer recovery and Android 15 process restart and rotation | Test low memory, rotation and returning during downloads on a physical device. Verify that closing Find restores the original place. |
 | Covers | Choose, reload, reject a damaged image and reset | Try the system picker, including cancellation and a large photo. |
-| Explore | Signed-in responses, filtering, pagination, background tabs, waiting and account reset | Search while signed in, open a restricted work, check saved offline reading and sign out. |
+| Explore | Simulated signed-in Android search, offline restart, sign-out, late responses, filtering, pagination and background tabs | Search while signed in, open a restricted work, check saved offline reading and sign out. |
 
 Keep v3 stable until the device checks and upgrade rehearsal are complete. Read-aloud remains outside the v6 plan.
