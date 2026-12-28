@@ -186,17 +186,30 @@ test('the page and the shell declare one content security policy, and it allows 
 test('renderer loss replaces only the page and keeps an active library transfer intact', t => {
   if (spawnSync('javac', ['-version']).error) { t.skip('JDK unavailable'); return; }
   const source = readFileSync(new URL('../android/src/org/fanfolio/FolioRuntime.java', import.meta.url), 'utf8');
-  const recover = source.slice(source.indexOf('    private void recoverRenderer('), source.indexOf('    void saveReadingPlace('))
-    .replace('android.os.SystemClock.elapsedRealtime()', 'clock');
+  const recover = source.slice(source.indexOf('    private boolean replacedWhileHidden;'), source.indexOf('    void saveReadingPlace('))
+    .replace('android.os.SystemClock.elapsedRealtime()', 'clock')
+    .replace('android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED', '2048');
   const java = `
 public class Recovery {
+  static class MainActivity {}
+  final MainActivity screen=new MainActivity();
+  final java.lang.ref.WeakReference<MainActivity> activity=new java.lang.ref.WeakReference<>(screen);
+  int layouts;
+  void resized() { layouts++; }
   static class WebView {
     String url;
     boolean removed, destroyed;
+    int redraws, notices;
+    void invalidate() { redraws++; }
+    void sendAccessibilityEvent(int event) { assert event==2048; notices++; }
     void loadUrl(String address) { if (destroyed) throw new AssertionError(); url = address; }
     void destroy() { if (!removed) throw new AssertionError(); destroyed = true; }
   }
-  static class Root { void removeView(WebView view) { view.removed = true; } }
+  static class Root {
+    boolean focused;
+    boolean hasWindowFocus() { return focused; }
+    void removeView(WebView view) { view.removed = true; }
+  }
   static class Bridge {
     Bridge queryThread = this;
     boolean stopped;
@@ -229,6 +242,13 @@ public class Recovery {
     assert old.destroyed && previous.stopped && !ready && !pageTrusted && coverResult==null;
     assert waitingForPage && web.url.equals(ORIGIN+"/index.html");
     WebView replacement=web;
+    windowVisible(new MainActivity());
+    assert layouts==0;
+    root.focused=true;
+    windowVisible(screen);
+    windowVisible(screen);
+    assert layouts==1 && web.redraws==1 && web.notices==1;
+    assert replacement==web && web.url.equals(ORIGIN+"/index.html");
     recoverRenderer(old,false);
     assert replacement==web;
     recoverRenderer(web,true);
@@ -242,6 +262,8 @@ public class Recovery {
     opening=true; loaded=false;
     recoverRenderer(web,false);
     assert progress==transfer && web.url==null;
+    windowVisible(screen);
+    assert layouts==1 && web.redraws==0 && web.notices==0;
   }
   public static void main(String[] args){ new Recovery().run(); }
 }`;
