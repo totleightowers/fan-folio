@@ -58,6 +58,8 @@ const bridge = async (route) => {
               ? second
               : first;
     result = { status: 200, body };
+    if (q === 'late') result.body = second;
+    if (url.pathname === '/works/5') result.body = work.replaceAll('60710533', '5');
   }
   return route.fulfill({ json: result });
 };
@@ -98,6 +100,11 @@ try {
           return id;
         },
         takeArchiveResponse(n) {
+          if (window.holdResponse) {
+            window.waitingForResponse = true;
+            return '';
+          }
+          window.waitingForResponse = false;
           return pages.get(n);
         },
         query: (...args) => call('query', ...args),
@@ -212,6 +219,28 @@ try {
   assert.match(await page.innerText('#ff-archive-account'), /Public works/);
   assert.equal(await page.innerText('#ff-online'), '');
   assert.equal(await page.inputValue('#ff-archive [name=query]'), '');
+  // The work response may already be on its way when the user signs out.
+  await page.evaluate(() => {
+    window.ArchiveNative.signedIn = () => true;
+    window.__signedIn(true);
+    window.advanceArchive();
+  });
+  await submit('late');
+  await page.waitForSelector('[data-result="5"]');
+  await advance();
+  await page.evaluate(() => { window.holdResponse = true; });
+  await page.click('[data-ff="background:5"]');
+  await page.waitForFunction(() => window.waitingForResponse);
+  assert.equal(requests.at(-1).pathname, '/works/5');
+  await page.evaluate(() => {
+    window.ArchiveNative.signedIn = () => false;
+    window.__signedIn(false);
+    window.holdResponse = false;
+    window.advanceArchive();
+  });
+  await page.waitForFunction(() => !window.waitingForResponse);
+  assert.equal(db.prepare("SELECT count(*) n FROM works WHERE work_id='5'").get().n, 0);
+  assert.equal(await page.locator('#ff-strip [data-tab-id="5"]').count(), 0);
   // The native fixture leaves the system picker pending until we deliver its result.
   await page.evaluate(() => {
     localStorage.setItem('archive.backup', JSON.stringify({ at: 1770000000000 }));

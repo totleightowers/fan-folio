@@ -192,7 +192,7 @@ function payloadFor(workId, w) {
  * names many works at once. Where the link does not carry a work id, the
  * archive is asked rather than guessed at.
  */
-export async function addWork(input, { shouldSave } = {}) {
+export async function addWork(input, { shouldSave, isCurrent } = {}) {
   const target = linkTarget(input);
 
   if (target.kind === 'external') {
@@ -215,7 +215,7 @@ export async function addWork(input, { shouldSave } = {}) {
     ? await workIdForChapter(target.chapterId)
     : target.workId;
 
-  return fetchAndSave(workId, shouldSave);
+  return fetchAndSave(workId, shouldSave, isCurrent);
 }
 
 /**
@@ -266,12 +266,21 @@ async function addSeries(seriesId) {
 }
 
 /** One work: fetch the whole thing, parse it, hand it to the shell to store. */
-async function fetchAndSave(workId, shouldSave) {
+async function fetchAndSave(workId, shouldSave, isCurrent) {
+  // Explore can be cleared or change accounts while a request is in flight.
+  // Discard the response before starting a fallback request or writing to disk.
+  function checkCurrent() {
+    if (isCurrent && !isCurrent()) throw new Error('Stopped');
+  }
   const recovered = await fetchRecoverableWork(workId, {
     request: archiveRequest,
-    requestPublic: publicRecoveryRequest,
+    requestPublic(url) {
+      checkCurrent();
+      return publicRecoveryRequest(url);
+    },
     onProgress: message => window.dispatchEvent(new CustomEvent('archive-recovery-progress', { detail: { workId, message } })),
   });
+  checkCurrent();
   const w = recovered.work;
   // Reuse the single AO3 response for a check and a save. A recovered copy
   // cannot establish that an existing download is current.

@@ -154,5 +154,13 @@ export function openingAnchor(positions, workId, chapter, { transient = false } 
   const within = Number(saved.block.within);
   // within < 0 is a spot above the block, which only the offset can describe
   if (!Number.isInteger(index) || index < 0 || !Number.isFinite(within) || within < 0) return null;
-  return { index, within: Math.min(1, within) };
+  const anchor = { index, within: Math.min(1, within) };
+  const path = saved.block.path;
+  if (path != null) {
+    // Nested paragraphs store a fraction of the inner block's height. Applying
+    // that fraction to the wrapper would jump across the entire chapter.
+    if (!Array.isArray(path) || path.length > 15 || !path.every(i => Number.isSafeInteger(i) && i >= 0)) return null;
+    anchor.path = path;
+  }
+  return anchor;
 }

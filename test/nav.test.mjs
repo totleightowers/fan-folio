@@ -218,3 +218,11 @@ test('a restored database position fills an empty cache and respects precise par
   assert.equal(openingOffset(positions, '7', 5), 900);
   assert.equal(openingOffset(positions, '7', 3), 0);
 });
+
+test('saved places inside EPUB wrappers retain a bounded path to their paragraph', () => {
+  const restore = path => openingAnchor({ 7: { chapter: 3, block: { index: 0, path, within: 0.2 } } }, '7', 3);
+  assert.deepEqual(restore([0, 55]), { index: 0, path: [0, 55], within: 0.2 });
+  for (const invalid of ['55', [-1], [1.5], [0, 'children'], Array(16).fill(0)]) {
+    assert.equal(restore(invalid), null);
+  }
+});

@@ -38,6 +38,7 @@ async function checkLayout(name) {
     return {
       scrollWidth: document.documentElement.scrollWidth,
       width: innerWidth,
+      sideOverlaps: rect('#ff-sidebar').right > rect('#workskin').left + 1,
       track: rect('#ff-position').width,
       dockOverflows: [...document.querySelectorAll('#chapnav button')].some(el => {
         const r = el.getBoundingClientRect();
@@ -48,6 +49,7 @@ async function checkLayout(name) {
     };
   });
   assert.ok(layout.scrollWidth <= layout.width + 1, name);
+  assert.ok(!layout.sideOverlaps, name + ' sidebar overlaps text');
   assert.ok(layout.track >= 115, name + ' slider ' + layout.track);
   assert.ok(!layout.dockOverflows, name);
   await page.screenshot({ path: 'ui-screenshots/reader-' + name + '.png' });
@@ -109,16 +111,30 @@ try {
   assert.match(await page.getAttribute('#ff-position', 'aria-valuetext'), /published/);
   await click('#ff-find');
   await click('#ff-finder [data-ff=find]');
+  await settle();
+  await page.evaluate(() => {
+    const p = document.querySelectorAll('#workskin p')[55].getBoundingClientRect();
+    window.scrollBy(0, p.top + 10);
+  });
+  await page.evaluate(() => window.__saveReadingPlace());
+  await page.waitForFunction(() => {
+    const saved = JSON.parse(localStorage.getItem('archive.positions'))?.['1'];
+    return saved?.block?.path?.at(-1) === 55 && Math.abs(saved.y - scrollY) < 2;
+  });
   await page.evaluate(() => localStorage.setItem('archive.prefs',
     JSON.stringify({ theme: 'Charcoal', size: 19, dock: 'floating', visibility: 'stay' })));
   await page.reload();
   await page.waitForSelector('#workskin .chapter p');
   await settle();
   await size(390, 844);
+  const topParagraph = () => page.evaluate(() => [...document.querySelectorAll('#workskin p')]
+    .findIndex(p => p.getBoundingClientRect().bottom > 0));
+  assert.equal(await topParagraph(), 55);
   const dark = await checkLayout('phone-charcoal');
   assert.notEqual(dark.background, phone.background);
   assert.equal(dark.text, '19px');
   await size(1225, 1100);
+  assert.equal(await topParagraph(), 55);
   assert.equal((await checkLayout('tablet-charcoal')).background, dark.background);
   assert.deepEqual(errors, []);
   console.log('Reader layouts, passage restoration, comparison, Find and rotation passed');

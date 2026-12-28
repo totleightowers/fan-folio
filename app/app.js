@@ -293,7 +293,9 @@ function show(name, motion = 'none') {
   for (const v of VIEWS) $(`#${v}`).hidden = v !== name;
   folio.route(name);
 
-  if (changing && !suppressMotion && MOTION[motion]) {
+  // Transforming the reader briefly positions its fixed sidebar and dock
+  // relative to the chapter, covering the text on the first frames.
+  if (changing && name !== 'reader' && !suppressMotion && MOTION[motion]) {
     entering.classList.remove(...Object.values(MOTION));
     // reflow, or re-entering the same view replays nothing at all
     void entering.offsetWidth;
@@ -7712,7 +7714,7 @@ const folio = createFolio({
   async acquire(id, { onWait, isCurrent } = {}) {
     if (deletedAmong([id]).has(id)) throw new Error('This work was removed. Allow it in Settings first.');
     if (!heldWithText([id], { unknownIsHeld: false }).has(id)) {
-      await paced(() => addWork(id), onWait, isCurrent);
+      await paced(() => addWork(id, { isCurrent }), onWait, isCurrent);
     }
   },
   pauseTracking() { capturePlace(); readingIsTransient = true; transientForever = true; },
