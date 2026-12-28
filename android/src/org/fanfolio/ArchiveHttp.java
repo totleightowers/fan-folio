@@ -39,6 +39,18 @@ final class ArchiveHttp {
 
     private final OkHttpClient client;
     private final Cookies cookies;
+    // A request belongs to the session that started it, including redirects.
+    // During Android's asynchronous cookie removal, reads are anonymous and
+    // no response may put the old session back in the WebView cookie jar.
+    private volatile Object session = new Object();
+
+    synchronized boolean beginSignOut() {
+        if (session == null) return false;
+        session = null;
+        return true;
+    }
+    synchronized void finishSignOut() { session = new Object(); }
+    boolean signingOut() { return session == null; }
 
     static OkHttpClient client() {
         // The reference Android handler uses a persistent OkHttp client, with
@@ -138,6 +150,7 @@ final class ArchiveHttp {
     private Page request(String raw, String form, String referer, boolean publicRead) throws IOException {
         HttpUrl url = publicRead ? checkedRecovery(raw) : checked(raw);
         String publicHost = url.host();
+        Object owner = publicRead ? null : session;
         for (int hop = 0; hop <= 5; hop++) {
             Request.Builder request = new Request.Builder().url(url)
                 .header("User-Agent", USER_AGENT).header("Accept", ACCEPT)
@@ -146,7 +159,10 @@ final class ArchiveHttp {
                 .header("Upgrade-Insecure-Requests", "1");
             // Host/:authority comes from the actual URL, including redirects.
             // No invented Sec-Fetch fields or unrelated previous-page Referer.
-            String cookie = publicRead ? null : cookies.get(url.toString());
+            String cookie;
+            synchronized (this) {
+                cookie = owner != null && owner == session ? cookies.get(url.toString()) : null;
+            }
             if (cookie != null && !cookie.isEmpty()) request.header("Cookie", cookie);
             if (form != null) {
                 request.post(RequestBody.create(form, MediaType.get("application/x-www-form-urlencoded; charset=UTF-8")));
@@ -157,7 +173,10 @@ final class ArchiveHttp {
             // archive may already have accepted the form.
             OkHttpClient sender = form == null ? client : client.newBuilder().retryOnConnectionFailure(false).build();
             try (Response response = sender.newCall(request.build()).execute()) {
-                if (!publicRead) cookies.save(url.toString(), response.headers("Set-Cookie"));
+                synchronized (this) {
+                    if (owner != null && owner == session)
+                        cookies.save(url.toString(), response.headers("Set-Cookie"));
+                }
                 int status = response.code();
                 if (form == null && (status == 301 || status == 302 || status == 303 || status == 307 || status == 308)) {
                     String location = response.header("Location");

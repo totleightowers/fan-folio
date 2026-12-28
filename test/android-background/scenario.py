@@ -59,7 +59,7 @@ def start_reader():
 def install():
     if not (os.environ.get("GITHUB_ACTIONS") == "true" and os.environ.get("ANDROID_SERIAL") == "emulator-5554"
             and shell("getprop", "ro.kernel.qemu") == "1" and adb("emu", "avd", "name").splitlines()[0] == "folio-background"
-            and SCENARIO in ("renderer", "process")):
+            and SCENARIO in ("renderer", "process", "discovery")):
         sys.exit("Dedicated offline emulator required")
     adb("root")
     adb("wait-for-device")
@@ -67,11 +67,12 @@ def install():
     apk = ROOT / "offline.apk"
     adb("install", "-g", str(apk))
     path = ROOT / "seed.db"
-    subprocess.run([sys.executable, LIBRARY, "seed", path, "Recovery Bay", apk], check=True)
+    subprocess.run([sys.executable, LIBRARY, "seed", path, "Original shelf" if SCENARIO == "discovery" else "Recovery Bay", apk], check=True)
     db = sqlite3.connect(path)
     queue = [{"author": "Fixture", "part": "works", "state": "running", "workIds": ["1", "2"],
               "total": 2, "open": False, "historyComplete": True}]
-    db.execute("INSERT INTO meta VALUES ('queue',?)", (json.dumps(queue),))
+    if SCENARIO != "discovery":
+        db.execute("INSERT INTO meta VALUES ('queue',?)", (json.dumps(queue),))
     db.commit()
     db.close()
     uid = int(shell("stat", "-c", "%u", BASE))
@@ -79,6 +80,8 @@ def install():
     shell("mkdir", "-p", FILES)
     adb("push", str(path), FILES + "/archive.db")
     shell("touch", FILES + "/" + SCENARIO)
+    if SCENARIO == "discovery":
+        shell("touch", FILES + "/session")
     shell("chown", "-R", f"{uid}:{uid}", FILES)
     shell("restorecon", "-RF", FILES)
 
@@ -136,9 +139,56 @@ def run():
     verify()
 
 
+def discovery():
+    sys.path.insert(0, str(LIBRARY.parent))
+    from documents import tap, find
+
+    def launch():
+        shell("am", "start", "-W", "-n", PACKAGE + "/org.fanfolio.MainActivity")
+
+    shell("wm", "size", "1400x2400")
+    shell("wm", "density", "240")
+    launch()
+    find("Original shelf")
+    tap("Explore")
+    tap("AO3")
+    find("Signed in to AO3")
+    tap("Search AO3")
+    wait("fixture_discovery", search=True, signed=True, offline=False)
+    find("Harbour lights")
+    tap("Read")
+    # Let the regular request clock run between the search and the work.
+    wait("fixture_discovery", 110, search=False, signed=True, offline=False)
+    find("The keeper lights the lamp.")
+    shell("am", "force-stop", PACKAGE)
+    shell("touch", FILES + "/offline")
+    launch()
+    find("The keeper lights the lamp.")
+    tap("Fan Folio")
+    tap("Settings")
+    tap("Archive account")
+    tap("Sign out")
+    find("Sign in")
+    shell("am", "force-stop", PACKAGE)
+    shell("rm", FILES + "/offline")
+    launch()
+    find("Original shelf")
+    tap("Explore")
+    tap("AO3")
+    find("Public works")
+    tap("Search AO3")
+    wait("fixture_discovery", 110, search=True, signed=False, offline=False)
+    find("No matching works found.")
+    assert len([r for r in events() if r["event"] == "fixture_discovery"]) == 3
+    print("Signed-in search, restricted download, offline cold start and signed-out search passed")
+
+
 install()
 try:
-    run()
+    if SCENARIO == "discovery":
+        discovery()
+    else:
+        run()
 except Exception:
     for item in events()[-80:]:
         print(item["event"], item["pid"], item["data"])

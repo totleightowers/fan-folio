@@ -68,6 +68,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
     private static final int PICK_COVER = 62;
     private android.webkit.ValueCallback<Uri[]> coverResult;
     private WebView signInView;
+    private boolean signInAfterClear;
     private FrameLayout root;
     private volatile SQLiteDatabase db;
     private final java.util.concurrent.ExecutorService libraryWorker =
@@ -749,6 +750,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
      * stays available and stays refused to everything else.
      */
     private void openSignIn() {
+        if (archiveHttp.signingOut()) { signInAfterClear = true; return; }
         if (signInView != null || activity.get() == null) return;
 
         signInView = new WebView(viewContext);
@@ -829,6 +831,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
     }
 
     private boolean isSignedIn() {
+        if (archiveHttp.signingOut()) return false;
         String c = archiveCookies();
         return c.contains("remember_user_token") || c.contains("user_credentials");
     }
@@ -2760,10 +2763,20 @@ public class FolioRuntime extends android.content.ContextWrapper {
         @JavascriptInterface
         public void signOut() {
             mustBeOurPage();
+            if (!archiveHttp.beginSignOut()) return;
             runOnUiThread(new Runnable() {
                 @Override public void run() {
-                    android.webkit.CookieManager.getInstance().removeAllCookies(null);
-                    android.webkit.CookieManager.getInstance().flush();
+                    final android.webkit.CookieManager jar = android.webkit.CookieManager.getInstance();
+                    jar.removeAllCookies(new android.webkit.ValueCallback<Boolean>() {
+                        @Override public void onReceiveValue(Boolean removed) {
+                            jar.flush();
+                            archiveHttp.finishSignOut();
+                            if (signInAfterClear) {
+                                signInAfterClear = false;
+                                openSignIn();
+                            }
+                        }
+                    });
                 }
             });
         }

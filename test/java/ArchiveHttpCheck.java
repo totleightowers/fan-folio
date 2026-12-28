@@ -38,6 +38,32 @@ public class ArchiveHttpCheck {
         check(client.protocols().contains(Protocol.HTTP_2), "HTTP/2 negotiated by the native client");
         check(client.connectTimeoutMillis() == 20000 && client.readTimeoutMillis() == 20000, "reference timeouts");
         check(!client.followRedirects() && !client.followSslRedirects() && client.retryOnConnectionFailure(), "checked redirects and reference connection recovery");
+        Jar delayedJar = new Jar();
+        delayedJar.values.put(URL, "session=first");
+        ArchiveHttp[] delayed = new ArchiveHttp[1];
+        delayed[0] = transport(chain -> {
+            check("session=first".equals(chain.request().header("Cookie")), "request started signed in");
+            check(delayed[0].beginSignOut() && delayed[0].signingOut(), "immediately signed out");
+            check(!delayed[0].beginSignOut(), "only one cookie clear");
+            delayedJar.values.clear();
+            delayed[0].finishSignOut();
+            delayedJar.values.put(URL, "session=second");
+            return response(chain.request(), 200, null, new byte[0]).newBuilder()
+                .header("Set-Cookie", "session=late").build();
+        }, delayedJar);
+        delayed[0].get(URL);
+        check("session=second".equals(delayedJar.values.get(URL)), "late response cannot restore another account");
+        ArchiveHttp clearing = transport(chain -> {
+            check(chain.request().header("Cookie") == null, "no credentials while clearing");
+            return response(chain.request(), 200, null, new byte[0]).newBuilder()
+                .header("Set-Cookie", "session=late").build();
+        }, delayedJar);
+        clearing.beginSignOut();
+        clearing.get(URL);
+        check(delayedJar.updates == 0, "no cookie writes during sign-out");
+        clearing.finishSignOut();
+        check(!clearing.signingOut(), "new sign-in permitted");
+
         Jar jar = new Jar(); jar.values.put(URL, "session=existing");
         List<String> lookups = new ArrayList<>();
         ArchiveHttp posts = transport(chain -> {

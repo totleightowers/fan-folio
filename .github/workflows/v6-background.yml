@@ -19,7 +19,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        loss: [renderer, process]
+        scenario: [renderer, process, discovery]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -61,5 +61,5 @@ jobs:
             sleep 2
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
-      - name: Exercise memory pressure and background recovery
-        run: python3 -u test/android-background/scenario.py "${{ matrix.loss }}"
+      - name: Exercise the offline Android scenario
+        run: python3 -u test/android-background/scenario.py "${{ matrix.scenario }}"
