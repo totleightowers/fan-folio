@@ -32,6 +32,20 @@ public class DownloadService extends Service {
     private static final int DONE_ID = 2;
 
     private PowerManager.WakeLock awake;
+    private boolean promoted;
+    private boolean paused;
+
+    // Main thread only. Changing the progress label does not require starting
+    // another foreground service from the background or resetting its clock.
+    static boolean updateProgress(String text, boolean paused) {
+        DownloadService service = alive.get();
+        if (service == null || !service.promoted || service.paused != paused) return false;
+        service.lastText = text;
+        service.lastHeartbeat = android.os.SystemClock.elapsedRealtime();
+        service.startForegroundWith(text, paused);
+        return true;
+    }
+
     private static java.lang.ref.WeakReference<DownloadService> alive =
             new java.lang.ref.WeakReference<>(null);
     private volatile long lastHeartbeat;
@@ -130,7 +144,7 @@ public class DownloadService extends Service {
         // has no Activity, but uses precisely the same persisted queue.
         if (intent == null) {
             lastHeartbeat = android.os.SystemClock.elapsedRealtime();
-            startForegroundWith("Restoring saved downloads…", false);
+            if (!enterForeground("Restoring saved downloads…", false)) return START_NOT_STICKY;
             hold();
             clock.removeCallbacks(keepingTime);
             clock.postDelayed(keepingTime, TICK_MS);
@@ -152,7 +166,7 @@ public class DownloadService extends Service {
 
             clock.removeCallbacks(keepingTime);
             release();
-            startForegroundWith(lastText, true);
+            if (!enterForeground(lastText, true)) return START_NOT_STICKY;
             FolioRuntime.startWorker(this, "__pauseAll");
             return START_STICKY;
         }
@@ -160,7 +174,7 @@ public class DownloadService extends Service {
         if (ACTION_RESUME.equals(action)) {
             lastHeartbeat = android.os.SystemClock.elapsedRealtime();
 
-            startForegroundWith(lastText, false);
+            if (!enterForeground(lastText, false)) return START_NOT_STICKY;
             hold();
             clock.removeCallbacks(keepingTime);
             clock.postDelayed(keepingTime, TICK_MS);
@@ -174,7 +188,7 @@ public class DownloadService extends Service {
                and can be asked for again — which is the only thing that makes
                this safe to offer from a lock screen. */
             lastHeartbeat = android.os.SystemClock.elapsedRealtime();
-            startForegroundWith("Stopping downloads…", false);
+            if (!enterForeground("Stopping downloads…", false)) return START_NOT_STICKY;
             hold();
             clock.removeCallbacks(keepingTime);
             clock.postDelayed(keepingTime, TICK_MS);
@@ -195,7 +209,7 @@ public class DownloadService extends Service {
         lastText = text;
         lastHeartbeat = android.os.SystemClock.elapsedRealtime();
         boolean nowPaused = intent != null && "paused".equals(intent.getStringExtra(EXTRA_STATE));
-        startForegroundWith(text, nowPaused);
+        if (!enterForeground(text, nowPaused)) return START_NOT_STICKY;
         if (nowPaused) {
             clock.removeCallbacks(keepingTime);
             release();
@@ -208,11 +222,25 @@ public class DownloadService extends Service {
         return START_STICKY;
     }
 
+    private boolean enterForeground(String text, boolean paused) {
+        try {
+            startForegroundWith(text, paused);
+            return true;
+        } catch (IllegalStateException denied) {
+            // Android may refuse promotion even after delivering a sticky
+            // restart. Leave the persisted queue for the next foreground open.
+            DownloadDiagnostics.failure("foreground_denied", denied);
+            interrupted();
+            return false;
+        }
+    }
+
     private void standDown() {
         DownloadDiagnostics.event("service_stand_down");
         if (alive.get() == this) alive.clear();
         clock.removeCallbacks(keepingTime);
         release();
+        promoted = false;
         stopForeground(true);
         stopSelf();
     }
@@ -284,6 +312,12 @@ public class DownloadService extends Service {
         if (Build.VERSION.SDK_INT >= 26) note.setChannelId(CHANNEL);
 
         Notification built = note.build();
+        if (promoted) {
+            NotificationManager manager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+            if (manager != null) manager.notify(NOTE_ID, built);
+            paused = isPaused;
+            return;
+        }
         DownloadDiagnostics.event("foreground_requested", "paused", isPaused);
         if (Build.VERSION.SDK_INT >= 29) {
             startForeground(NOTE_ID, built,
@@ -291,6 +325,8 @@ public class DownloadService extends Service {
         } else {
             startForeground(NOTE_ID, built);
         }
+        promoted = true;
+        paused = isPaused;
         DownloadDiagnostics.event("foreground_started", "paused", isPaused);
     }
 

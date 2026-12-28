@@ -53,7 +53,9 @@ def start_reader():
         if "The second lantern is lit" in shell("cat", "/data/local/tmp/reader.xml", check=False):
             print("Reader displays the saved second chapter", flush=True)
             return
-    raise AssertionError("Active chapter missing")
+    from xml.etree import ElementTree
+    nodes = ElementTree.fromstring(shell("cat", "/data/local/tmp/reader.xml"))
+    raise AssertionError(("Active chapter missing", [n.get("text") for n in nodes.iter("node") if n.get("text")]))
 
 
 def install():
@@ -164,7 +166,7 @@ def discovery():
     shell("touch", FILES + "/offline")
     launch()
     find("The keeper lights the lamp.")
-    tap("Fan Folio")
+    tap("Back")
     tap("Settings")
     tap("Archive account")
     tap("Sign out")

@@ -22,7 +22,7 @@ public class ServiceCheck {
   static final int START_STICKY=1, START_NOT_STICKY=2;
   static WeakReference<ServiceCheck> alive = new WeakReference<>(null);
   static final long TICK_MS=5000, HEARTBEAT_TIMEOUT_MS=60000;
-  static class DownloadDiagnostics { static void event(String event, Object... values) {} }
+  static class DownloadDiagnostics { static void event(String event, Object... values) {} static void failure(String event, Throwable error) {} }
   long lastTick;
   long lastHeartbeat; String lastText="";
   int interruptedCount, foreground, holds, releases, stops, finished;
@@ -38,12 +38,17 @@ public class ServiceCheck {
   }
   void interrupted(){interruptedCount++;}
   void hold(){holds++;} void release(){releases++;} void standDown(){stops++;}
-  void startForegroundWith(String text, boolean paused){foreground++;}
+  boolean denied;
+  void startForegroundWith(String text, boolean paused){if(denied) throw new IllegalStateException(); foreground++;}
   void showFinished(String text, boolean attention){finished++;}
   ${timer}
   ${command}
   static void check(boolean ok, String message){if(!ok) throw new AssertionError(message);}
   public static void main(String[] args) {
+    ServiceCheck blocked=new ServiceCheck(); blocked.denied=true;
+    check(blocked.onStartCommand(null,0,1)==START_NOT_STICKY, "denied restart stops retrying");
+    check(blocked.interruptedCount==1 && blocked.holds==0 && blocked.clock.posts==0 && FolioRuntime.starts==0,
+      "denied restart reports interruption without starting a worker");
     ServiceCheck cold=new ServiceCheck();
     check(cold.onStartCommand(null,0,1)==START_STICKY, "restart restores saved work");
     check(cold.interruptedCount==0 && cold.foreground==1 && cold.holds==1 && cold.clock.posts==1 && FolioRuntime.starts==1, "restart needs no Activity");

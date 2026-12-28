@@ -2415,20 +2415,23 @@ public class FolioRuntime extends android.content.ContextWrapper {
         public void keepWorking(String summary, String state) {
             mustBeOurPage();
             askAboutNotificationsOnce();
-            try {
-                Intent go = new Intent(FolioRuntime.this, DownloadService.class)
-                        .setAction(DownloadService.ACTION_START)
-                        .putExtra(DownloadService.EXTRA_TEXT, String.valueOf(summary))
-                        /* Which of its states it is in, and therefore what it
-                           is allowed to offer: Pause, or Resume and Stop. */
-                        .putExtra(DownloadService.EXTRA_STATE, String.valueOf(state));
-                if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(go);
-                else startService(go);
-            } catch (Exception ignored) {
-                DownloadDiagnostics.failure("foreground_start_failed", ignored);
-                /* A refusal to start it is not a reason to stop downloading —
-                   the work carries on for as long as the app is open. */
-            }
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try {
+                    if (DownloadService.updateProgress(String.valueOf(summary), "paused".equals(state))) return;
+                    Intent go = new Intent(FolioRuntime.this, DownloadService.class)
+                            .setAction(DownloadService.ACTION_START)
+                            .putExtra(DownloadService.EXTRA_TEXT, String.valueOf(summary))
+                            /* Which of its states it is in, and therefore what it
+                               is allowed to offer: Pause, or Resume and Stop. */
+                            .putExtra(DownloadService.EXTRA_STATE, String.valueOf(state));
+                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(go);
+                    else startService(go);
+                } catch (Exception ignored) {
+                    DownloadDiagnostics.failure("foreground_start_failed", ignored);
+                    /* A refusal to start it is not a reason to stop downloading —
+                       the work carries on for as long as the app is open. */
+                }
+            }});
         }
 
         /**
@@ -2443,23 +2446,27 @@ public class FolioRuntime extends android.content.ContextWrapper {
         @JavascriptInterface
         public void workFinished(String summary, boolean attention) {
             mustBeOurPage();
-            try {
-                Intent go = new Intent(FolioRuntime.this, DownloadService.class)
-                        .setAction(DownloadService.ACTION_DONE)
-                        .putExtra(DownloadService.EXTRA_TEXT, String.valueOf(summary))
-                        .putExtra(DownloadService.EXTRA_ATTENTION, attention);
-                if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(go);
-                else startService(go);
-            } catch (Exception ignored) { }
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try {
+                    Intent go = new Intent(FolioRuntime.this, DownloadService.class)
+                            .setAction(DownloadService.ACTION_DONE)
+                            .putExtra(DownloadService.EXTRA_TEXT, String.valueOf(summary))
+                            .putExtra(DownloadService.EXTRA_ATTENTION, attention);
+                    if (android.os.Build.VERSION.SDK_INT >= 26) startForegroundService(go);
+                    else startService(go);
+                } catch (Exception ignored) { }
+            }});
         }
 
         /** Nothing left to do: take the notification down and let go. */
         @JavascriptInterface
         public void stopWorking() {
             mustBeOurPage();
-            try {
-                stopService(new Intent(FolioRuntime.this, DownloadService.class));
-            } catch (Exception ignored) { }
+            runOnUiThread(new Runnable() { @Override public void run() {
+                try {
+                    stopService(new Intent(FolioRuntime.this, DownloadService.class));
+                } catch (Exception ignored) { }
+            }});
         }
 
         @JavascriptInterface
