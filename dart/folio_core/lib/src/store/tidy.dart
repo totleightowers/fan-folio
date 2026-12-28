@@ -31,6 +31,7 @@ const List<String> workOwns = [
   'images',
   'chapter_versions',
   'skin_versions',
+  'folio_records',
   'reading_visits',
   'reading',
   'works',

@@ -68,6 +68,11 @@ void main() {
         VALUES ('1', 'https://example.test/a.png', 'stored')
       ''');
       db.execute('''
+        INSERT INTO folio_records (key, work_id, body, changed)
+        VALUES ('note:1', '1', '{}', 1), ('note:2', '2', '{}', 2),
+               ('workspace', NULL, '{}', 3)
+      ''');
+      db.execute('''
         INSERT INTO reading (work_id, chapter, chapters_read) VALUES ('1', 2, 1)
       ''');
 
@@ -89,6 +94,8 @@ void main() {
       db.execute(tombstone, ['1', title]);
       db.execute('COMMIT');
 
+      final kept = db.select('SELECT key FROM folio_records ORDER BY key');
+      expect(kept.map((r) => r['key']), ['note:2', 'workspace']);
       for (final table in workOwns) {
         expect(
           db.select('SELECT count(*) n FROM $table WHERE work_id = ?',

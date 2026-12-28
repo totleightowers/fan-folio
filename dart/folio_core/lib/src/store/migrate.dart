@@ -63,6 +63,8 @@ const List<String> _migrated = ['works', 'reading'];
 Future<List<String>> ensureColumns(SqlRunner db) async {
   for (final sql in schemaStatements.where(
     (s) =>
+        s.contains('CREATE TABLE IF NOT EXISTS folio_records') ||
+        s.contains('CREATE INDEX IF NOT EXISTS folio_owner') ||
         s.contains('CREATE TABLE IF NOT EXISTS reading_visits') ||
         s.contains('CREATE INDEX IF NOT EXISTS visits_by_work'),
   )) {

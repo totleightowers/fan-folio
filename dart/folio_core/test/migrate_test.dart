@@ -78,6 +78,12 @@ void main() {
     }
   });
 
+  test('old libraries gain the personal records table', () async {
+    final db = oldLibrary();
+    await ensureColumns(_Runner(db));
+    expect(db.select('SELECT * FROM folio_records'), isEmpty);
+  });
+
   test('it is safe to run on every open', () async {
     final db = oldLibrary();
     await prepare(_Runner(db));
