@@ -39,6 +39,11 @@ public class MainActivity extends Activity {
         super.onDestroy();
     }
 
+    @Override public void onWindowFocusChanged(boolean focused) {
+        super.onWindowFocusChanged(focused);
+        if (focused && runtime != null) runtime.windowVisible(this);
+    }
+
     @Override protected void onResume() { super.onResume(); DownloadDiagnostics.event("activity_resume"); }
     @Override protected void onPause() {
         DownloadDiagnostics.event("activity_pause");

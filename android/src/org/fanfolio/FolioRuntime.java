@@ -201,6 +201,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
 
     // Android can reclaim just the renderer while the process still owns the
     // database, download service and an in-flight import. Rebuild only the view.
+    private boolean replacedWhileHidden;
+
     private void recoverRenderer(WebView lost, boolean crashed) {
         if (lost != web) return;
         pageTrusted = ready = false;
@@ -209,6 +211,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         bridge.queryThread.shutdownNow();
         root.removeView(lost);
         lost.destroy();
+        replacedWhileHidden = !root.hasWindowFocus();
         createReaderView();
         if (!loaded || opening) return; // openOnStart will finish loading it
 
@@ -232,6 +235,17 @@ public class FolioRuntime extends android.content.ContextWrapper {
             waitForPage();
         }
         web.loadUrl(ORIGIN + (crashed || repeated ? "/index.html?recovery=home" : "/index.html"));
+    }
+
+    // A WebView created under a stopped Activity can start with an empty
+    // viewport. Re-measure it once the window is visible again, without
+    // reloading the page, changing tabs or starting another download.
+    void windowVisible(MainActivity screen) {
+        if (!replacedWhileHidden || activity.get() != screen) return;
+        replacedWhileHidden = false;
+        resized();
+        web.invalidate();
+        web.sendAccessibilityEvent(android.view.accessibility.AccessibilityEvent.TYPE_WINDOW_CONTENT_CHANGED);
     }
 
     void saveReadingPlace(MainActivity screen) {

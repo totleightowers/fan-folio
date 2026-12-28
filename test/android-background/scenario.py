@@ -54,9 +54,11 @@ def start_reader():
         if "The second lantern is lit" in shell("cat", "/data/local/tmp/reader.xml", check=False):
             print("Reader displays the saved second chapter", flush=True)
             return
+    with (ROOT / "reader.png").open("wb") as image:
+        subprocess.run(["adb", "exec-out", "screencap", "-p"], stdout=image, check=True, timeout=20)
     from xml.etree import ElementTree
     nodes = ElementTree.fromstring(shell("cat", "/data/local/tmp/reader.xml"))
-    raise AssertionError(("Active chapter missing", [n.get("text") for n in nodes.iter("node") if n.get("text")]))
+    raise AssertionError(("Active chapter missing", [(n.get("text"), n.get("bounds")) for n in nodes.iter("node") if n.get("text")]))
 
 
 def install():

@@ -63,3 +63,10 @@ jobs:
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = 1
       - name: Exercise the offline Android scenario
         run: python3 -u test/android-background/scenario.py "${{ matrix.scenario }}"
+      - name: Capture an unexpected test reader screen
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: offline-reader-${{ matrix.scenario }}
+          path: ${{ runner.temp }}/reader.png
+          if-no-files-found: ignore
