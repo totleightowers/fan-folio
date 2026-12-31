@@ -1,8 +1,8 @@
-# Fan Folio v6 Preview
+# Fan Folio v6 Beta 1
 
 ## Try it alongside v3
 
-[Download Preview alpha.14](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.14/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download the Beta 1 APK](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-beta.1/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -83,7 +83,9 @@ SQLite holds personal records, including the workspace, chapter anchors, collect
 
 ## Beta 1 checklist
 
-Beta 1 is the first daily-use milestone. It keeps the Preview package and separate library. The stable v3 installation stays in place.
+Beta 1 promotes the app code from alpha.14 for daily use. It keeps the Preview package and separate library. The stable v3 installation stays in place.
+
+The automated checks below passed. Two hands-on checks remain open for the beta period. The physical-device measurements and live AO3 results have yet to be recorded.
 
 - [x] Queue the reader's independent database queries together and load the chapter with the work. Cover missing chapters, stale navigation, private reading and saved tabs in automated tests.
 - [x] Add completion, advanced filters, sorting, paging and cancellation to Explore. Test account changes and request spacing with simulated AO3 responses.
@@ -97,7 +99,7 @@ Beta 1 is the first daily-use milestone. It keeps the Preview package and separa
 - [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
 - [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
 
-### Remaining Beta 1 device checks
+### Device checks during Beta 1
 
 Use a copy of the library and keep the original backup untouched. Record the Preview build, device, Android and WebView versions and free storage. Keep titles, account details and cookies out of reports.
 

@@ -5,7 +5,7 @@ all — and searchable in a way the sites it came from are not.
 
 ## Versions
 
-[Fan Folio v6 Preview](docs/v6-preview.md) installs alongside v3. Use a copy of your library to try the new phone and tablet interface, multi-work reading, annotations, collections and Explore.
+[Fan Folio v6 Beta 1](docs/v6-preview.md) installs alongside stable v3 as **Fan Folio Preview**. Install it over an existing v6 Preview to keep your library. For a first install, import a copy of your v3 backup.
 
 The existing UI is preserved as **v2.10.4**: [download the APK](https://github.com/totleightowers/fan-folio/releases/download/v2.10.4/fanfolio.apk). The frozen source is on `frozen/v2`.
 
