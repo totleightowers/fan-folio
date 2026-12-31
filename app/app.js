@@ -5199,7 +5199,16 @@ function dismissOnBackdrop(d) {
   });
 }
 
+const sheetClosures = new WeakMap();
 function openSheet(d) {
+  // A second link can arrive during the previous sheet's exit animation.
+  // Its old timer must not close the new download.
+  if (sheetClosures.has(d)) {
+    clearTimeout(sheetClosures.get(d));
+    sheetClosures.delete(d);
+    d.classList.remove('sheet-out');
+    d.style.removeProperty('--sheet-y');
+  }
   if (d.open) return;
   sheetHandle(d);
   dismissOnBackdrop(d);
@@ -5218,11 +5227,12 @@ function closeSheet(d) {
   if (!d.open || d.classList.contains('sheet-out')) return;
   if (reduceMotion()) { d.close(); return; }
   d.classList.add('sheet-out');
-  setTimeout(() => {
+  sheetClosures.set(d, setTimeout(() => {
+    sheetClosures.delete(d);
     d.classList.remove('sheet-out');
     d.style.removeProperty('--sheet-y');
     d.close();
-  }, SHEET_OUT);
+  }, SHEET_OUT));
 }
 
 /**
@@ -7565,11 +7575,12 @@ window.__openLink = async (link) => {
   try {
     out = await addWork(link, { onProgress });
   } catch (e) {
-    if (!active()) {
+    const showError = active();
+    if (story && generation === linkGeneration) closeSheet(sheet);
+    if (!showError) {
       if (generation === linkGeneration) toast(e.message);
       return;
     }
-    if (story) closeSheet(sheet);
     /* A failure is the one case with something to decide, so it gets the sheet
        — with the link still in it, ready to retry. */
     $('#addwork-url').value = link;

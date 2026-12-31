@@ -1311,6 +1311,9 @@ button:active:not(:disabled) {
   overflow-wrap: anywhere;
 }
 #link-title {
+  color: var(--ink);
+  letter-spacing: normal;
+  text-transform: none;
   margin: 0.15rem 0 0;
   font-size: 1.25rem;
 }

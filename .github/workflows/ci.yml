@@ -62,6 +62,7 @@ jobs:
           node test/browser/folio.mjs
           node test/browser/reader-slider.mjs
           node test/browser/reader-layout.mjs
+          node test/browser/story-link.mjs
           node test/browser/discovery.mjs
           node test/browser/recovery.mjs
           node test/browser/settings-library.mjs
