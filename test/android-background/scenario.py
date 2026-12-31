@@ -184,6 +184,17 @@ def discovery():
     # Let the regular request clock run between the search and the work.
     wait("fixture_discovery", 110, search=False, signed=True, offline=False)
     find("The keeper lights the lamp.")
+
+    # Android delivers a work link to the existing reader activity. Hold the
+    # response until the progress sheet is visible, then check the real details.
+    shell("am", "start", "-W", "-a", "android.intent.action.VIEW", "-d",
+          "https://archiveofourown.org/works/790", "-n", PACKAGE + "/org.fanfolio.MainActivity")
+    find("Downloading story")
+    shell("touch", FILES + "/open-link")
+    find("Across the water")
+    find("1 chapter saved on this device")
+    tap("Back")
+    find("The keeper lights the lamp.")
     shell("am", "force-stop", PACKAGE)
     shell("touch", FILES + "/offline")
     launch()
@@ -203,7 +214,7 @@ def discovery():
     tap("Search AO3")
     wait("fixture_discovery", 110, search=True, signed=False, offline=False)
     find("No matching works found.")
-    assert len([r for r in events() if r["event"] == "fixture_discovery"]) == 3
+    assert len([r for r in events() if r["event"] == "fixture_discovery"]) == 4
     print("Signed-in search, restricted download, offline cold start and signed-out search passed")
 
 

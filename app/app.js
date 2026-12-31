@@ -6146,9 +6146,6 @@ async function openWork(workId, options = {}) {
   } : showing() === 'detail' ? previewCollection : null;
   const collection = Object.hasOwn(options, 'collection') ? options.collection : origin;
 
-  /* Opening a second work before the first has answered must not let the
-     first overwrite the second when it lands. */
-  const token = ++pending;
   // Capture the current work before clearing its data. An in-place refresh is
   // the same destination, including its collection, and must not add a Back step.
   const destination = { workId: String(workId) };
@@ -6156,6 +6153,9 @@ async function openWork(workId, options = {}) {
   if (collection) destination.collection = collection;
   if (!options.replacePreview) go('detail', destination);
   else window.scrollTo(0, 0);
+  // Leaving the reader invalidates its pending chapter. Claim this request
+  // after that transition so it cannot invalidate the new story as well.
+  const token = ++pending;
   paintNowReading('detail');
   currentWork = null;
   previewCollection = collection;
@@ -6167,16 +6167,21 @@ async function openWork(workId, options = {}) {
   }
   paintPreviewCollection(workId);
   const box = $('#preview-story');
-  box.replaceChildren(skeleton('title', 'line', 'line', 'meta', 'button'));
+  const opening = document.createElement('p');
+  opening.className = 'story-opening';
+  opening.setAttribute('role', 'status');
+  opening.append(icon('work'), 'Opening story…');
+  box.replaceChildren(opening);
 
   let w;
   try {
     w = await api(`/api/works/${workId}`);
+    if (!w?.work_id) throw new Error(w?.error || 'Could not open this story in your library.');
   } catch (e) {
-    if (token === pending) box.replaceChildren(failure(e.message, () => openWork(workId)));
+    if (token === pending && showing() === 'detail') box.replaceChildren(failure(e.message, () => openWork(workId)));
     return;
   }
-  if (token !== pending) return;    // the reader has already gone elsewhere
+  if (token !== pending || showing() !== 'detail') return;    // the reader has already gone elsewhere
 
   currentWork = w;
   $('#reader-context').textContent = w.title || 'Reading';
@@ -7528,47 +7533,43 @@ async function submitAddWork() {
   }
 }
 
-/**
- * A link opened or shared into the app.
- *
- * The work is added straight away rather than waiting for a second tap: the
- * reader has already expressed the intent by choosing this app for the link.
- * The dialog opens to show what is happening and what came of it.
- */
+// Only the newest incoming link may take over the screen. Dismissing the
+// progress sheet leaves the save running and keeps the current story open.
+let linkGeneration = 0;
 window.__openLink = async (link) => {
   if (!link) return;
+  const generation = ++linkGeneration;
+  const sheet = $('#link-progress');
   const post = postIdFrom(link);
-  if (post) { startPost(post); return; }
   const bookmarks = bookmarkListTarget(link);
+  const target = linkTarget(link);
+  const story = target.kind === 'work' || target.kind === 'chapter';
+  if (!story) closeSheet(sheet);
+  if (post) { startPost(post); return; }
   if (bookmarks) { startBookmarkList(bookmarks); return; }
 
-  /* No dialog and nothing to confirm. Opening a work in this app *is* the
-     instruction to keep it — the reader already chose this app for the link,
-     and asking again is asking them to say the same thing twice. The sheet
-     appears only if something goes wrong, because then there is a decision to
-     make: sign in, or try a different link.
+  const from = navigationGeneration;
+  const active = () => generation === linkGeneration && from === navigationGeneration
+    && (!story || (sheet.open && !sheet.classList.contains('sheet-out')));
+  const onProgress = message => {
+    if (active() && story) $('#link-stage').textContent = message;
+  };
+  if (story) {
+    $('#link-source').textContent = target.kind === 'chapter'
+      ? 'AO3 · Chapter ' + target.chapterId : 'AO3 · Work ' + target.workId;
+    $('#link-stage').textContent = target.kind === 'chapter' ? 'Finding the story on AO3…' : 'Connecting to AO3…';
+    openSheet(sheet);
+  } else toast('Fetching from the archive…');
 
-     The work opens on a skeleton immediately, so the wait happens somewhere
-     that already looks like the destination rather than behind a modal. */
-  toast('Fetching from the archive…');
-  const progress = event => toast(event.detail.message);
-  window.addEventListener('archive-recovery-progress', progress);
+  let out;
   try {
-    const out = await addWork(link).finally(() => window.removeEventListener('archive-recovery-progress', progress));
-    await refresh({ works: true, force: true });
-    tick('commit');
-
-    if (out.kind === 'series') {
-      const queued = queueSeries(out);
-      toast(queued
-        ? `Queued ${fmt(out.count)} work${out.count === 1 ? '' : 's'} from the series`
-        : 'Those works are all here already');
-      go('library');
+    out = await addWork(link, { onProgress });
+  } catch (e) {
+    if (!active()) {
+      if (generation === linkGeneration) toast(e.message);
       return;
     }
-    toast(`Saved “${out.title}”`);
-    openWork(out.workId);
-  } catch (e) {
+    if (story) closeSheet(sheet);
     /* A failure is the one case with something to decide, so it gets the sheet
        — with the link still in it, ready to retry. */
     $('#addwork-url').value = link;
@@ -7579,7 +7580,24 @@ window.__openLink = async (link) => {
     status.textContent = e.message;
     $('#addwork-signin').hidden = !(isNative && !signedIn()
       && /restricted|login|403|404|sign in/i.test(e.message));
+    return;
   }
+
+  const open = active();
+  if (story && generation === linkGeneration) closeSheet(sheet);
+  tick('commit');
+  if (out.kind === 'series') {
+    const queued = queueSeries(out);
+    toast(queued
+      ? `Queued ${fmt(out.count)} work${out.count === 1 ? '' : 's'} from the series`
+      : 'Those works are all here already');
+    if (open) go('library');
+  } else {
+    if (generation === linkGeneration) toast(`Saved “${out.title}”`);
+    if (open) openWork(out.workId);
+  }
+  // Start the detail read before rebuilding shelves on large libraries.
+  await refresh({ works: true, force: open });
 };
 
 $('#addwork-go').onclick = submitAddWork;

@@ -192,7 +192,7 @@ function payloadFor(workId, w) {
  * names many works at once. Where the link does not carry a work id, the
  * archive is asked rather than guessed at.
  */
-export async function addWork(input, { shouldSave, isCurrent } = {}) {
+export async function addWork(input, { shouldSave, isCurrent, onProgress } = {}) {
   const target = linkTarget(input);
 
   if (target.kind === 'external') {
@@ -215,7 +215,7 @@ export async function addWork(input, { shouldSave, isCurrent } = {}) {
     ? await workIdForChapter(target.chapterId)
     : target.workId;
 
-  return fetchAndSave(workId, shouldSave, isCurrent);
+  return fetchAndSave(workId, shouldSave, isCurrent, onProgress);
 }
 
 /**
@@ -266,7 +266,7 @@ async function addSeries(seriesId) {
 }
 
 /** One work: fetch the whole thing, parse it, hand it to the shell to store. */
-async function fetchAndSave(workId, shouldSave, isCurrent) {
+async function fetchAndSave(workId, shouldSave, isCurrent, onProgress) {
   // Explore can be cleared or change accounts while a request is in flight.
   // Discard the response before starting a fallback request or writing to disk.
   function checkCurrent() {
@@ -278,7 +278,7 @@ async function fetchAndSave(workId, shouldSave, isCurrent) {
       checkCurrent();
       return publicRecoveryRequest(url);
     },
-    onProgress: message => window.dispatchEvent(new CustomEvent('archive-recovery-progress', { detail: { workId, message } })),
+    onProgress,
   });
   checkCurrent();
   const w = recovered.work;
@@ -288,6 +288,7 @@ async function fetchAndSave(workId, shouldSave, isCurrent) {
     return { workId, title: w.title, authors: w.authors, unchanged: true };
   }
   const payload = { ...payloadFor(workId, w), source: recovered.source, sourceUrl: recovered.sourceUrl };
+  onProgress?.('Saving to your library…');
   const out = JSON.parse(native.saveWork(JSON.stringify(payload)));
   if (out.error) throw new Error(out.error);
   return { workId, source: recovered.source, title: w.title, authors: w.authors, chapters: w.chapters.length, words: w.meta?.words ?? 0 };

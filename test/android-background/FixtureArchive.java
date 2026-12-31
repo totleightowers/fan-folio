@@ -30,7 +30,13 @@ final class FixtureArchive implements Interceptor {
         boolean search = path.equals("/works/search");
         boolean offline = new File(dir, "offline").exists();
         DownloadDiagnostics.event("fixture_discovery", "search", search, "signed", signed, "offline", offline);
-        if (offline || (!search && !path.equals("/works/789"))) throw new IOException("Offline fixture");
+        boolean linked = path.equals("/works/790");
+        if (offline || (!search && !linked && !path.equals("/works/789"))) throw new IOException("Offline fixture");
+        if (linked) {
+            File proceed = new File(dir, "open-link");
+            for (int i = 0; i < 300 && !proceed.exists(); i++) sleep(100);
+            if (!proceed.exists()) throw new IOException("Timed out waiting for link progress");
+        }
         String body = !signed ? "<p>No results found</p>" : search
             ? "<ol class=\"work index group\"><li id=\"work_789\"><h4 class=\"heading\"><a href=\"/works/789\">Harbour lights</a>"
                 + "<a rel=\"author\">Writer</a></h4><dl><dd class=\"chapters\">1/1</dd></dl></li></ol>"
@@ -38,6 +44,8 @@ final class FixtureArchive implements Interceptor {
                 + "<dl class=\"work meta group\"><dd class=\"stats\"><dl><dd class=\"chapters\">1/1</dd></dl></dd></dl>"
                 + "<div id=\"workskin\"><h2 class=\"title heading\">Harbour lights</h2>"
                 + "<div id=\"chapters\"><div class=\"userstuff\"><p>The keeper lights the lamp.</p></div></div></div></html>";
+        if (linked) body = body.replace("/works/789", path).replace("Harbour lights", "Across the water")
+            .replace("The keeper lights the lamp.", "The boat heads out.");
         return new Response.Builder().request(request).protocol(Protocol.HTTP_1_1)
             .code(search || signed ? 200 : 401).message("Fixture")
             .body(ResponseBody.create(MediaType.parse("text/html"), body)).build();

@@ -657,6 +657,19 @@
   -->
 </dialog>
 
+<dialog id="link-progress" aria-labelledby="link-title" aria-describedby="link-stage">
+  <div class="link-heading">
+    <svg class="ic" aria-hidden="true"><use href="#i-download"/></svg>
+    <div>
+      <small id="link-source"></small>
+      <h2 id="link-title">Downloading story</h2>
+    </div>
+  </div>
+  <progress aria-label="Downloading story"></progress>
+  <p id="link-stage" role="status"></p>
+  <button class="ghost" data-close="link-progress">Stay here and keep downloading</button>
+</dialog>
+
 <dialog id="addwork" aria-labelledby="addwork-title">
   <h2 id="addwork-title">Add to your library</h2>
   <p class="addwork-hint">Paste an AO3 work, chapter, series or bookmark list, or a public X/Twitter thread. Fan Folio uses FxEmbed to follow linked threads up to four levels deep, or six for the original author’s lists.</p>
