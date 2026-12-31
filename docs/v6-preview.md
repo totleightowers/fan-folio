@@ -2,7 +2,7 @@
 
 ## Try it alongside v3
 
-[Download Preview alpha.13](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.13/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download Preview alpha.14](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-alpha.14/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -38,6 +38,12 @@ Alpha.11 shows which jobs are running, how many are waiting and the countdown be
 A subscribed-author check waits behind the current job before scanning more pages. The lightning bolt lets a waiting job share turns with the current one. Pause the current job to give the next one priority. Each WIP counts as checked when its download, comparison or skip finishes. Reading an author's list can add many pending works without increasing the download count.
 
 Preview updates the existing download notification as the count changes. If Android stops the app and refuses to restart the download service, Preview keeps the queue and posts **Downloads interrupted** when notifications are allowed. Open Preview to resume. The normal AO3 request spacing still applies.
+
+## Opening an AO3 link
+
+When you open a work or chapter link in Preview, **Downloading story** shows the source and current step. The story details open automatically after saving. Use **Back** to return to the chapter you were reading.
+
+Choose **Stay here and keep downloading** to read on without switching. Preview saves the work to Library and confirms when it finishes. If a download fails while the panel is open, the link stays in **Add to your library** for retry or sign-in.
 
 ## Import recommendations
 
