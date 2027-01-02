@@ -48,7 +48,7 @@ open_screen() {
   local package=$1 title=$2
   adb shell am start -W -n "$package/org.fanfolio.MainActivity"
   for attempt in {1..12}; do
-    if timeout 12 adb shell uiautomator dump /data/local/tmp/folio.xml &&
+    if timeout 12 adb shell ': > /data/local/tmp/folio.xml; uiautomator dump /data/local/tmp/folio.xml' &&
        adb shell cat /data/local/tmp/folio.xml >screen.xml && grep -Fq "$title" screen.xml; then
       echo "Screen displays $title"
       return
@@ -95,6 +95,10 @@ check_library "$preview" 'Preview Orchard' v6
 
 # Reuse only the disposable candidate's package for an active reader session.
 # The previously checked Preview remains installed with its own independent data.
+# Leave room for the Find keyboard and the matching paragraph together.
+adb shell wm user-rotation lock 0
+adb shell wm size 1080x2160
+adb shell wm density 400
 adb shell pm clear "$stable"
 seed_library "$stable" 'Recovery Bay' candidate.apk
 open_screen "$stable" 'The second lantern is lit'
