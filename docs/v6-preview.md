@@ -1,8 +1,8 @@
-# Fan Folio v6 Beta 1
+# Fan Folio v6 Beta 2
 
 ## Try it alongside v3
 
-[Download the Beta 1 APK](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-beta.1/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
+[Download the Beta 2 APK](https://github.com/totleightowers/fan-folio/releases/download/v6.0.0-beta.2/fanfolio.apk). If you already use Preview, install the APK over your current Preview and skip the import. The icon shows an open book under a gold star.
 
 For a first install, follow these steps.
 
@@ -10,6 +10,14 @@ For a first install, follow these steps.
 2. Install the preview APK and open **Fan Folio Preview**. Its Android package is `org.fanfolio.v6preview`.
 3. On the first screen, choose **Import your library** and pick the backup. Leave v3 installed. The preview has separate storage, settings and sign-in. The first preview import pauses copied jobs and disables automatic downloads.
 4. Back up Preview separately before removing it. Changes in Preview do not sync back to v3. Choose a different backup filename to keep both copies.
+
+### Chapter search after a library merge
+
+Beta 2 fixes a search problem after merging a backup into an existing library. When a chapter changed or disappeared, searching for old words could still return that chapter. Full merges now rebuild chapter search from the current text.
+
+If you see stale results from an earlier merge, pause downloads, finish any EPUB imports and choose **Settings → Library & backup → Repair chapter search → Rebuild chapter search**. Leave Preview open until it finishes. The repair works offline and can take several minutes on a large library. It only changes the search index. You can skip this step if your searches work normally.
+
+If the database check detects this specific index error during import, Preview repairs the temporary copy and checks it again. The original backup stays untouched.
 
 ### Repairing earlier EPUB imports
 
@@ -81,9 +89,9 @@ Run `bash android/build.sh` for a local preview and verify the generated package
 
 SQLite holds personal records, including the workspace, chapter anchors, collections, annotations, artwork and daily reading activity. **Transfer preview reading data** merges personal records, visits and newer progress for existing works without replacing stable text, queued downloads or account details. Back up both databases before testing a transfer. Reading preferences are device-local.
 
-## Beta 1 checklist
+## Beta checklist
 
-Beta 1 promotes the app code from alpha.14 for daily use. It keeps the Preview package and separate library. The stable v3 installation stays in place.
+Beta 2 updates the same Preview app and keeps its separate library. The stable v3 installation stays in place.
 
 The automated checks below passed. Two hands-on checks remain open for the beta period. The physical-device measurements and live AO3 results have yet to be recorded.
 
@@ -91,15 +99,18 @@ The automated checks below passed. Two hands-on checks remain open for the beta 
 - [x] Add completion, advanced filters, sorting, paging and cancellation to Explore. Test account changes and request spacing with simulated AO3 responses.
 - [x] Reopen the same chapter after a process stop and rotation on Android 15. Preserve the pinned background tab, tab order and visit count in the [emulator rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51769033326).
 - [x] Handle a cancelled or unavailable Save dialog. Retain the previous successful backup timestamp and let the reader retry.
-- [x] Verify import, two transfers of the same reading data, cancellation and retry of Save, export and restoration through the Android 15 document picker. The [signed alpha.8 rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51782982259) checked each copy for database integrity, unchanged story text, local metadata, both notes, the newer chapter and offset, and exactly one copy of each visit.
+- [x] Import, transfer the same reading data twice, cancel and retry Save, then restore the exported file on Android 15. The [signed Beta 1 test](https://github.com/totleightowers/fan-folio/actions/runs/53298349660/job/165058267819) checked both databases for integrity, unchanged local text, both notes, the newer position, one copy of each visit and the original paused download despite a different queue in the incoming library.
+- [x] Cancel the [Android cover picker](https://github.com/totleightowers/fan-folio/actions/runs/53298349660/job/165058267700), then select a synthetic 4096 × 3072 PNG. Verify the saved 360 × 540 JPEG, reopen Beta 1 and restore the illustration.
+- [x] Stop [signed Beta 1 during an import](https://github.com/totleightowers/fan-folio/actions/runs/53298349660/job/165058267856) after 512 KiB of a 128 MiB test file. Reopen, verify that the partial file is gone and check the original database, chapter, offset and note before transferring reading data from the same file.
+- [x] Retry a [full import after interruption](https://github.com/totleightowers/fan-folio/actions/runs/53299521906/job/165061969221) in the Beta 2 test build. Confirm the saved place survives, previous versions remain readable and only the current chapters match search. Import a backup with obsolete search entries, compare the source file byte for byte, run the repair from Settings and verify text, position, search results and SQLite integrity.
 - [x] Fix clipped sort and completion options on narrow phones and tablets in alpha.9.
-- [x] Verify [background download recovery on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/51957763966) after a critical memory warning and either WebView renderer loss or app process death.
+- [x] Verify [background download recovery on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/53299430763) after a critical memory warning and either WebView renderer loss or app process death.
 - [x] Review reader feedback and the phone and tablet layouts in Linen and Charcoal. Check 320, 390, 832 and 1225 pixel widths, 19 and 34 pixel text, top and floating controls, comparison, Find and reopening at the saved paragraph.
-- [x] Exercise a [simulated signed-in session on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/52214403179/job/161465520403). The test uses the real WebView cookie store and simulated archive responses. It checks that both search and download send the test cookie, that a cold start reopens the saved story offline and that a search after sign-out and restart sends no session cookie.
+- [x] Exercise a [simulated signed-in session on Android 15](https://github.com/totleightowers/fan-folio/actions/runs/53299430763/job/165061680773). The test uses the real WebView cookie store and simulated archive responses. It checks that a reading-data transfer preserves the signed-in session, that both search and download send the test cookie, that a cold start reopens the saved story offline and that a search after sign-out and restart sends no session cookie.
 - [ ] Test the production-sized library on a physical device. Measure startup, opening a long chapter and switching tabs. Check interrupted imports, memory pressure and active downloads.
 - [ ] Verify a live signed-in AO3 search, a restricted work, offline reopening and sign-out.
 
-### Device checks during Beta 1
+### Device checks during beta
 
 Use a copy of the library and keep the original backup untouched. Record the Preview build, device, Android and WebView versions and free storage. Keep titles, account details and cookies out of reports.
 
@@ -115,7 +126,7 @@ On a private 2.5 GB library copy, the median time to the Home reading card fell 
 
 In a separate comparison of alpha.6 and alpha.7, the median time from tapping a book to seeing its first paragraph was 114 ms and 106 ms respectively. Each build ran 12 times in alternating order after warm-up, with a synthetic 30-work library and an 850 × 1080 Chromium viewport. These timings do not measure the Android database bridge.
 
-The [Android 15 upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/51698287809) passed with two synthetic libraries. The released alpha.6 APK updated alpha.5 alongside v3.25.0. The emulator displayed each library's own title and preserved chapter text, reading position, visits and the Preview note across cold starts. The test also checked a landscape restart. For the stable upgrade simulation, the runner signed a copy of v3 and a v6 build with a temporary key, updated the copy, and verified both libraries again. This workflow cannot publish a release.
+The [Android 15 upgrade rehearsal](https://github.com/totleightowers/fan-folio/actions/runs/53298349660/job/165058267716) installed the signed Preview releases in order from alpha.5 through alpha.8, then alpha.14 and Beta 1. The emulator kept the two synthetic libraries separate across cold starts and rotation. It checked titles, text, reading positions, visits and the Preview note. For the stable upgrade simulation, the runner signed a copy of v3.25.0 and a v6 build with the same temporary key, updated the copy and verified both libraries again. The published v3.25.0 and Beta 1 APKs also passed a separate signing certificate comparison. The rehearsal cannot publish a release.
 
 ### Background downloads
 
@@ -129,15 +140,21 @@ In the [alpha.13 Android process recovery check](https://github.com/totleightowe
 
 ## Remaining checks before stable
 
-The automated tests exercise the SQLite merge, the native transfer and recovery logic, and the shared interface. Browser tests use a simulated archive connection. Run the device checks with separate backup files, keeping the original v3 installation and library intact.
+Two hands-on checks remain during beta, covering a production-sized library on a physical device and a live AO3 session. The final upgrade rehearsal follows with the release candidate. Keep separate v3 and Preview backups. Use a spare device or test profile for destructive scenarios, leaving the original installation and library intact.
 
-| Area | Automated coverage | Still to verify on Android |
+| Area | Automated coverage | Still to verify on a physical device |
 | --- | --- | --- |
-| Installation and upgrade | Signed Preview updates through alpha.8 alongside v3 and simulated stable upgrade on Android 15 | Repeat with a production-sized test library and the final release candidate on a physical device. |
-| Large libraries | 11 GiB simulated stream, incomplete files, database merges and a small Android picker round trip | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
-| Transfer | Repeated transfers, missing chapters, conflicting places and visits, including a two-copy Android 15 test | On a physical device, confirm that queued jobs and the signed-in session survive the transfer. |
-| Reading | Tab order, pins, nested EPUB paragraphs, Find, focus, comparison, private reading, renderer recovery and Android 15 process restart and rotation | Test low memory, rotation and returning during downloads on a physical device. Verify that closing Find restores the original place. |
-| Covers | Choose, reload, reject a damaged image and reset | Try the system picker, including cancellation and a large photo. |
+| Installation and upgrade | Signed Preview updates through Beta 1 alongside v3 and a simulated stable upgrade on Android 15 | Rehearse both package paths with the candidate code and a production-sized test library. |
+| Large libraries | 11 GiB simulated stream, incomplete files, interrupted Android import and retry, search repair and a small picker round trip | Back up and restore a production-sized copy through the device file picker. Compare works, notes, covers and places. Check interrupted imports. |
+| Transfer | Repeated transfers, missing chapters, conflicting places, overlapping visits, different paused queues and a simulated signed-in transfer | Transfer twice with a paused job and an active sign-in. Check the original job and session, the newer place and a single copy of each visit. |
+| Reading | Tab order, pins, nested EPUB paragraphs, Find, focus, comparison, private reading, renderer recovery and Android 15 process restart and rotation | Test low memory, rotation and returning during downloads. Search in a different chapter, close Find and check the original paragraph. |
+| Covers | Android picker cancellation, 12 MP PNG, reload and reset. Browser test for damaged images. | Try a large camera photo and check its orientation and crop after reopening. |
 | Explore | Simulated signed-in Android search, offline restart, sign-out, late responses, filtering, pagination and background tabs | Search while signed in, open a restricted work, check saved offline reading and sign out. |
+
+### Release candidate rehearsal
+
+1. Install the signed release candidate over the latest beta. Confirm the Preview library, open tabs and notes survive and that v3 still opens its own library.
+2. On a separate test device, install v3 with a library copy. Rehearse its in-place update with a private build of the same candidate code using the stable package ID. Both installations must use the same signing key. A Preview APK always installs separately.
+3. Check the existing text, reading positions, queue and sign-in. Transfer a separate Preview backup twice and compare the results with the table above. Confirm both original backups remain usable.
 
 Keep v3 stable until the device checks and upgrade rehearsal are complete. Read-aloud remains outside the v6 plan.
