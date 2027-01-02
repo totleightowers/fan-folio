@@ -58,7 +58,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP"
-          gh release download v6.0.0-beta.1 -p fanfolio.apk -O beta1.apk
+          gh release download v6.0.0-beta.1 -R "$GITHUB_REPOSITORY" -p fanfolio.apk -O beta1.apk
           echo 'e4c3be472a6665e6fde21d07c05a98441748337471251e9b659400a3807ae8c2  beta1.apk' | sha256sum -c
       - name: Start a disposable Android 15 emulator
         run: |
