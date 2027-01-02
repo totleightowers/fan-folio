@@ -97,8 +97,8 @@ check_library "$preview" 'Preview Orchard' v6
 # The previously checked Preview remains installed with its own independent data.
 # Leave room for the Find keyboard and the matching paragraph together.
 adb shell wm user-rotation lock 0
-adb shell wm size 1080x2160
-adb shell wm density 400
+adb shell wm size 1400x1600
+adb shell wm density 200
 adb shell pm clear "$stable"
 seed_library "$stable" 'Recovery Bay' candidate.apk
 open_screen "$stable" 'The second lantern is lit'
