@@ -165,14 +165,22 @@ def run():
 
 def discovery():
     sys.path.insert(0, str(LIBRARY.parent))
-    from documents import tap, find
+    from documents import tap, find, prepare, settings
 
     def launch():
         shell("am", "start", "-W", "-n", PACKAGE + "/org.fanfolio.MainActivity")
 
     shell("wm", "size", "1400x2400")
     shell("wm", "density", "240")
+    prepare("places.db", True, apk=ROOT / "offline.apk")
     launch()
+    find("Original shelf")
+    tap("Explore")
+    tap("AO3")
+    find("Signed in to AO3")
+    settings()
+    tap("Transfer preview reading data")
+    tap("places.db")
     find("Original shelf")
     tap("Explore")
     tap("AO3")

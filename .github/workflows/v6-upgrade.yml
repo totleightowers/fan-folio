@@ -16,7 +16,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        check: [upgrade, documents, epub]
+        check: [upgrade, documents, epub, covers, interrupted]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
@@ -33,7 +33,7 @@ jobs:
           distribution: temurin
           java-version: '17'
       - name: Get the published builds and verify each digest
-        if: matrix.check != 'epub'
+        if: matrix.check == 'upgrade'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -42,6 +42,7 @@ jobs:
           gh release download v6.0.0-alpha.6 -p fanfolio.apk -O "$RUNNER_TEMP/alpha6.apk"
           gh release download v6.0.0-alpha.7 -p fanfolio.apk -O "$RUNNER_TEMP/alpha7.apk"
           gh release download v6.0.0-alpha.8 -p fanfolio.apk -O "$RUNNER_TEMP/alpha8.apk"
+          gh release download v6.0.0-alpha.14 -p fanfolio.apk -O "$RUNNER_TEMP/alpha14.apk"
           cd "$RUNNER_TEMP"
           sha256sum -c <<'SUMS'
           f24fdb917221c10555743932f301bdb02b49b1a0d83c2b98d97c7d90d0299765  stable.apk
@@ -49,7 +50,16 @@ jobs:
           ddf96d4de555e7bf7433c2be20f4bfd65f3848be99a04978175e92576d1b7841  alpha6.apk
           0220faf606357227ee7955908d413abac12b26bb575f1d2373d489b7571a4e2d  alpha7.apk
           fe7a6424f060997916a9c2e8bbbf1761812f7b2f85e4f9826a2f19d8cda58439  alpha8.apk
+          9c02d29be865cf3259e63c0a9d907599d1c41a6e4514bad7a8fccbab01049ffe  alpha14.apk
           SUMS
+      - name: Verify the signed Beta 1 APK
+        if: matrix.check != 'epub'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cd "$RUNNER_TEMP"
+          gh release download v6.0.0-beta.1 -p fanfolio.apk -O beta1.apk
+          echo 'e4c3be472a6665e6fde21d07c05a98441748337471251e9b659400a3807ae8c2  beta1.apk' | sha256sum -c
       - name: Start a disposable Android 15 emulator
         run: |
           sudo chmod 666 /dev/kvm
@@ -96,3 +106,9 @@ jobs:
       - name: Repair older EPUB imports and check duplicate handling
         if: matrix.check == 'epub'
         run: python3 -u test/android-upgrade/epub.py
+      - name: Cancel, select a large cover and restore the illustration
+        if: matrix.check == 'covers'
+        run: python3 -u test/android-upgrade/covers.py
+      - name: Interrupt a live copy and reopen the original library
+        if: matrix.check == 'interrupted'
+        run: python3 -u test/android-upgrade/interrupted.py

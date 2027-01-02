@@ -52,7 +52,7 @@ def find(label, tap=False):
                     shell("input", "tap", str((x1 + x2) // 2), str((y1 + y2) // 2))
                 print("Tapped" if tap else "Observed", label, flush=True)
                 return
-        if not navigated and label.endswith(".db"):
+        if not navigated and label.endswith((".db", ".png")):
             labels = [text for text, _ in rows]
             if "Downloads" in labels:
                 find("Downloads", tap=True)
@@ -69,11 +69,17 @@ def tap(text):
     find(text, tap=True)
 
 
-def prepare(name, incoming):
+def prepare(name, incoming, apk=ROOT / "beta1.apk", padding=0):
     path = ROOT / name
     subprocess.run([sys.executable, FIXTURE, "seed", path, "Other library" if incoming else "Original shelf",
-                    ROOT / "alpha8.apk"], check=True)
+                    apk], check=True)
     db = sqlite3.connect(path)
+    if padding:
+        db.execute("CREATE TABLE padding (bytes BLOB)")
+        db.execute("INSERT INTO padding VALUES (zeroblob(?))", (padding,))
+    queue = [{"author": "Fixture", "part": "works", "state": "paused",
+              "workIds": ["790" if incoming else "789"], "total": 1, "open": False, "historyComplete": True}]
+    db.execute("INSERT INTO meta VALUES ('queue',?)", (json.dumps(queue),))
     if incoming:
         db.execute("UPDATE reading SET chapter=1,offset=456,chapters_read=0,updated_at='2026-02-01'")
         db.execute("INSERT INTO reading_visits VALUES ('second','345','2026-02-01')")
@@ -89,6 +95,11 @@ def prepare(name, incoming):
     db.execute("INSERT INTO meta(key,value) VALUES ('test-local',?)", (name,))
     db.commit()
     db.close()
+    publish(path)
+
+
+def publish(path):
+    name = path.name
     adb("push", str(path), "/sdcard/Download/" + name)
     shell("am", "broadcast", "-a", "android.intent.action.MEDIA_SCANNER_SCAN_FILE",
           "-d", "file:///sdcard/Download/" + name)
@@ -102,16 +113,19 @@ def verify(path):
     assert db.execute("SELECT chapter,offset FROM reading").fetchall() == [(1, 456)]
     assert db.execute("SELECT id FROM reading_visits ORDER BY id").fetchall() == [("first",), ("second",)]
     assert db.execute("SELECT value FROM meta WHERE key='test-local'").fetchone() == ("shelf.db",)
+    job, = json.loads(db.execute("SELECT value FROM meta WHERE key='queue'").fetchone()[0])
+    assert job["state"] == "paused" and job["workIds"] == ["789"], job
     records = {key: json.loads(body) for key, body in db.execute("SELECT key,body FROM folio_records WHERE body IS NOT NULL")}
     assert records["note:kept"]["text"] == "Original note"
     assert records["note:added"]["text"] == "Transferred note"
     assert records["anchor:345"]["y"] == 456
     db.close()
-    print("Checked text, notes, position, visits and local metadata in", path.name, flush=True)
+    print("Checked text, notes, position, visits, paused download and local metadata in", path.name, flush=True)
 
 
 def start_fresh(document):
     shell("pm", "clear", PREVIEW)
+    shell("pm", "grant", PREVIEW, "android.permission.POST_NOTIFICATIONS")
     shell("am", "start", "-W", "-n", PREVIEW + "/org.fanfolio.MainActivity")
     tap("Import your library")
     tap(document)
@@ -123,7 +137,17 @@ def settings():
     tap("Library & backup")
 
 
-if __name__ == "__main__":
+def snapshot(name):
+    path = ROOT / name
+    shell("am", "force-stop", PREVIEW)
+    source = "/data/user/0/" + PREVIEW + "/files/archive.db"
+    adb("pull", source, str(path))
+    if shell("test -s " + source + "-wal && echo yes || echo no") == "yes":
+        adb("pull", source + "-wal", str(path) + "-wal")
+    return path
+
+
+def setup():
     if not (os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("ANDROID_SERIAL") == "emulator-5554"
             and shell("getprop", "ro.kernel.qemu") == "1"
@@ -132,9 +156,13 @@ if __name__ == "__main__":
     adb("root")
     adb("wait-for-device")
     shell("input", "keyevent", "82")
-    adb("install", "-r", "-g", str(ROOT / "alpha8.apk"))
+    adb("install", "-r", "-g", str(ROOT / "beta1.apk"))
     shell("wm", "size", "1400x2400")
     shell("wm", "density", "240")
+
+
+if __name__ == "__main__":
+    setup()
     prepare("shelf.db", False)
     prepare("places.db", True)
     start_fresh("shelf.db")
@@ -158,9 +186,4 @@ if __name__ == "__main__":
     adb("pull", backup, str(ROOT / "export.db"))
     verify(ROOT / "export.db")
     start_fresh(Path(backup).name)
-    shell("am", "force-stop", PREVIEW)
-    source = "/data/user/0/" + PREVIEW + "/files/archive.db"
-    adb("pull", source, str(ROOT / "restored.db"))
-    if shell("test -s " + source + "-wal && echo yes || echo no") == "yes":
-        adb("pull", source + "-wal", str(ROOT / "restored.db-wal"))
-    verify(ROOT / "restored.db")
+    verify(snapshot("restored.db"))
