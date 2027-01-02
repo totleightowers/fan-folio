@@ -25,7 +25,8 @@ def shell(*args):
 def screen():
     # The emulator can reclaim the inspector during a cold WebView start.
     # Retry only the read, never the tap or the import.
-    for attempt in range(3):
+    deadline = time.monotonic() + 40
+    while True:
         try:
             # A null accessibility root can return success without updating
             # the dump. Never act on the previous screen during a transition.
@@ -33,13 +34,12 @@ def screen():
                         "uiautomator dump $file >/dev/null && cat $file")
             if xml:
                 break
-            if attempt == 2:
-                raise AssertionError("No accessibility tree after three reads")
-            time.sleep(1)
         except subprocess.CalledProcessError as error:
-            if error.returncode != 137 or attempt == 2:
+            if error.returncode != 137:
                 raise
-            time.sleep(2)
+        if time.monotonic() >= deadline:
+            raise AssertionError("Android accessibility tree still unavailable after 40 seconds")
+        time.sleep(2)
     nodes = ElementTree.fromstring(xml)
     return [(label.strip(), node.get("bounds")) for node in nodes.iter("node")
             for label in (node.get("text"), node.get("content-desc")) if label]
@@ -154,7 +154,7 @@ def snapshot(name):
     return path
 
 
-def setup():
+def setup(apk=ROOT / "beta1.apk"):
     if not (os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("ANDROID_SERIAL") == "emulator-5554"
             and shell("getprop", "ro.kernel.qemu") == "1"
@@ -163,7 +163,7 @@ def setup():
     adb("root")
     adb("wait-for-device")
     shell("input", "keyevent", "82")
-    adb("install", "-r", "-g", str(ROOT / "beta1.apk"))
+    adb("install", "-r", "-g", str(apk))
     shell("wm", "size", "1400x2400")
     shell("wm", "density", "240")
 

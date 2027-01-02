@@ -77,6 +77,27 @@ test('a changed chapter is archived before it is replaced', () => {
   assert.equal(d.prepare('SELECT html FROM chapters WHERE work_id = ?').get('2').html, '<p>the new words</p>');
 });
 
+test('a full merge removes stale search hits from revised and removed chapters', () => {
+  const d = merge((device, incoming) => {
+    addWork(device, '2', 'Revised', { chapters: 2 });
+    addChapter(device, '2', 1, 'lantern');
+    addChapter(device, '2', 2, 'harbour');
+    addWork(device, '3', 'Unchanged');
+    addChapter(device, '3', 1, 'compass');
+    device.exec("INSERT INTO chapter_fts(chapter_fts) VALUES('rebuild')");
+    addWork(incoming, '2', 'Revised');
+    addChapter(incoming, '2', 1, 'beacon');
+  });
+  const count = d.prepare('SELECT count(*) n FROM chapter_fts WHERE chapter_fts MATCH ?');
+  assert.equal(count.get('lantern').n, 0);
+  assert.equal(count.get('harbour').n, 0);
+  assert.equal(count.get('beacon').n, 1);
+  assert.equal(count.get('compass').n, 1);
+  d.exec("INSERT INTO chapter_fts(chapter_fts) VALUES('integrity-check')");
+  assert.equal(d.prepare('PRAGMA integrity_check').get().integrity_check, 'ok');
+  d.close();
+});
+
 test('an unchanged chapter archives nothing', () => {
   const d = merge((device, incoming) => {
     addWork(device, '3', 'Same'); addChapter(device, '3', 1, '<p>identical</p>');

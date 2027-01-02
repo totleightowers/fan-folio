@@ -16,6 +16,7 @@
  * `incoming`.
  */
 
+import { REBUILD_FTS } from './schema.js';
 import { MERGE_PERSONAL } from './folio.js';
 import { REPAIR_AVAILABILITY } from './availability.js';
 
@@ -154,8 +155,9 @@ export const MERGE_STEPS = [
 
 /** The search index has to be rebuilt for whatever changed. */
 export const REINDEX_STEPS = [
-  `DELETE FROM chapter_fts`,
-  `INSERT INTO chapter_fts (rowid, text) SELECT id, text FROM chapters`,
+  // FTS4 reads external content to remove tokens. After replacing chapters
+  // the old tokens are no longer available, so rebuild from the final rows.
+  REBUILD_FTS.trim(),
   `DELETE FROM work_fts`,
   `INSERT INTO work_fts (rowid, work_id, title, authors, summary, tags)
      SELECT rowid, work_id, title, authors, summary, '' FROM works`,

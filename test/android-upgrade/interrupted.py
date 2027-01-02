@@ -1,10 +1,10 @@
-"""Stop the signed app during a real picker copy, before SQLite opens it."""
+"""Stop the test Preview during a real picker copy, before SQLite opens it."""
 import sqlite3
 import subprocess
 
-from documents import PREVIEW, ROOT, find, prepare, settings, setup, shell, snapshot, start_fresh, tap
+from documents import PREVIEW, ROOT, find, prepare, publish, settings, setup, shell, snapshot, start_fresh, tap
 
-setup()
+setup(ROOT / "preview.apk")
 prepare("shelf.db", False)
 prepare("large.db", True, padding=128 * 1024 * 1024)
 start_fresh("shelf.db")
@@ -34,7 +34,8 @@ shell("am", "start", "-W", "-n", PREVIEW + "/org.fanfolio.MainActivity")
 find("Original shelf")
 shell("test ! -e " + stage)
 db = sqlite3.connect(snapshot("after-stop.db"))
-assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+integrity = db.execute("PRAGMA integrity_check").fetchall()
+assert integrity == [("ok",)], integrity
 assert db.execute("SELECT chapter,offset FROM reading").fetchall() == [(2, 123)]
 assert db.execute("SELECT key FROM folio_records WHERE key LIKE 'note:%'").fetchall() == [("note:kept",)]
 db.close()
@@ -46,8 +47,11 @@ tap("Import library")
 tap("large.db")
 find("Other library")
 db = sqlite3.connect(snapshot("retried.db"))
-assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+integrity = db.execute("PRAGMA integrity_check").fetchall()
+assert integrity == [("ok",)], integrity
 assert db.execute("SELECT chapter,offset FROM reading").fetchall() == [(2, 123)]
+assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'afternoon'").fetchone() == (0,)
+assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'Replacement'").fetchone() == (2,)
 assert db.execute("SELECT text FROM chapters").fetchall() == [("Replacement",)] * 2
 assert db.execute("SELECT text FROM chapter_versions").fetchall() == [("A quiet afternoon.",)] * 2
 assert db.execute("SELECT key FROM folio_records WHERE key LIKE 'note:%' ORDER BY key").fetchall() == [
@@ -55,3 +59,28 @@ assert db.execute("SELECT key FROM folio_records WHERE key LIKE 'note:%' ORDER B
 assert db.execute("SELECT id FROM reading_visits ORDER BY id").fetchall() == [("first",), ("second",)]
 db.close()
 print("Original recovered, staging cleared and full import retried with both chapter versions intact")
+
+# Reproduce an already-merged Beta 1 file with obsolete FTS tokens. Repair it
+# through Settings without requiring another merge or an archive connection.
+old = ROOT / "old.db"
+(ROOT / "shelf.db").rename(old)
+db = sqlite3.connect(old)
+db.execute("UPDATE chapters SET html='<p>Beacon</p>', text='Beacon'")
+db.commit()
+assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'afternoon'").fetchone() == (2,)
+db.close()
+publish(old)
+start_fresh("old.db")
+settings()
+tap("Repair chapter search")
+tap("Rebuild chapter search")
+find("Chapter search rebuilt")
+db = sqlite3.connect(snapshot("repaired.db"))
+integrity = db.execute("PRAGMA integrity_check").fetchall()
+assert integrity == [("ok",)], integrity
+assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'afternoon'").fetchone() == (0,)
+assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'Beacon'").fetchone() == (2,)
+assert db.execute("SELECT chapter,offset FROM reading").fetchall() == [(2, 123)]
+assert db.execute("SELECT text FROM chapters").fetchall() == [("Beacon",)] * 2
+db.close()
+print("Repaired stale chapter search on an existing library without changing text or position")

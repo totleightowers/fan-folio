@@ -83,7 +83,7 @@ jobs:
           cd "$RUNNER_TEMP"
           apksigner sign --ks test.jks --ks-pass pass:changeit --out stable-test.apk stable.apk
       - name: Build Preview with a temporary key
-        if: matrix.check == 'epub'
+        if: matrix.check == 'epub' || matrix.check == 'interrupted'
         run: |
           export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
           export SDK_JAR="$ANDROID_HOME/platforms/android-34/android.jar"

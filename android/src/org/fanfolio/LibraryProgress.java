@@ -109,13 +109,13 @@ final class LibraryProgress extends FrameLayout {
         }
     }
 
-    void failed(String heading, String why, Runnable close) {
+    void result(String heading, String message, Runnable close) {
         setKeepScreenOn(false);
         timer.stop();
         timer.setVisibility(GONE);
         bar.setVisibility(GONE);
         title.setText(heading);
-        detail.setText(why);
+        detail.setText(message);
         hint.setVisibility(GONE);
         dismiss.setVisibility(VISIBLE);
         dismiss.setOnClickListener(new OnClickListener() {
@@ -124,7 +124,7 @@ final class LibraryProgress extends FrameLayout {
     }
 
     void retry(String heading, String why, Runnable reopen) {
-        failed(heading, why, reopen);
+        result(heading, why, reopen);
         dismiss.setText("Reopen");
     }
 

@@ -500,7 +500,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
         @Override public void run() {
             if (!waitingForPage || progress == null) return;
             waitingForPage = false;
-            progress.failed("Library is taking longer than expected",
+            progress.result("Library is taking longer than expected",
                 "Your database is open. Close this message to check the library.", dismissProgress);
         }
     };
@@ -516,7 +516,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
             ui.post(new Runnable() { @Override public void run() {
                 opening = false;
                 if (db != null) waitForPage();
-                else progress.failed("Could not open your library",
+                else progress.result("Could not open your library",
                     "Your library file is still here. Check free storage and reopen Fan Folio before importing anything else.",
                     dismissProgress);
                 load();
@@ -2808,6 +2808,34 @@ public class FolioRuntime extends android.content.ContextWrapper {
             return isSignedIn();
         }
 
+        // Older full merges could leave stale tokens in the external-content
+        // index. Rebuild only on request, never on the startup path.
+        @JavascriptInterface
+        public void rebuildChapterSearch() {
+            mustBeOurPage();
+            ui.post(new Runnable() { @Override public void run() {
+                if (bridge != Bridge.this || progress != null || opening || db == null) return;
+                showProgress("Rebuilding chapter search", "Indexing the text saved on this device…");
+                final LibraryProgress panel = progress;
+                libraryWorker.execute(new Runnable() { @Override public void run() {
+                    try {
+                        // One atomic FTS4 statement. No changes to the source chapters.
+                        db.execSQL("INSERT INTO chapter_fts(chapter_fts) VALUES('rebuild')");
+                        report("Chapter search rebuilt", "Search now uses the current chapter text.");
+                    } catch (RuntimeException e) {
+                        DownloadDiagnostics.failure("chapter_search_rebuild_failed", e);
+                        report("Could not rebuild chapter search",
+                            "Your chapters are unchanged. Check free storage and try again.");
+                    }
+                }
+                private void report(final String title, final String detail) {
+                    ui.post(new Runnable() { @Override public void run() {
+                        if (progress == panel) panel.result(title, detail, dismissProgress);
+                    }});
+                }});
+            }});
+        }
+
         /** Let the reader hand over an archive.db built elsewhere. */
         @JavascriptInterface
         public void importDatabase() { chooseBackup(PICK_DATABASE); }
@@ -3150,7 +3178,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 DownloadDiagnostics.failure("library_import_failed", e);
                 String message = importFailure(e);
                 ui.post(new Runnable() { @Override public void run() {
-                    progress.failed("Import stopped", message, dismissProgress);
+                    progress.result("Import stopped", message, dismissProgress);
                 }});
             } finally {
                 // Also clears any SQLite journal belonging to this copy.

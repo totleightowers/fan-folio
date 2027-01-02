@@ -1995,6 +1995,17 @@ $('#import-replace').onclick = () => {
   importDatabase();
 };
 
+if (isNative && window.ArchiveNative.rebuildChapterSearch) {
+  $('#chapter-search-repair').hidden = false;
+  $('#rebuild-chapter-search').onclick = () => {
+    if (readingEpubs || jobs.list().some(j => ['queued', 'listing', 'running', 'pausing'].includes(j.state))) {
+      toast('Finish importing books and pause downloads before rebuilding search.');
+      return;
+    }
+    window.ArchiveNative.rebuildChapterSearch();
+  };
+}
+
 $('#import-epubs').onclick = () => {
   if (!isNative) { toast('Bringing in books needs the app'); return; }
   if (readingEpubs) { goToTab('activity'); return; }

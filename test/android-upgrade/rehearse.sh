@@ -102,7 +102,7 @@ open_screen "$stable" 'The second lantern is lit'
 PYTHONPATH="$(dirname "$fixture")" python3 -u - <<'PY'
 from documents import find, shell, tap
 tap("Find")
-find("Find in work")
+find("Close find")
 shell("input", "text", "afternoon")
 find("A quiet afternoon.")
 tap("Close find")
