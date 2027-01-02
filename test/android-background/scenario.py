@@ -182,6 +182,7 @@ def discovery():
     tap("Transfer preview reading data")
     tap("places.db")
     find("Original shelf")
+    wait("library_import_done")
     tap("Explore")
     tap("AO3")
     find("Signed in to AO3")

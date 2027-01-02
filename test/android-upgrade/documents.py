@@ -27,13 +27,20 @@ def screen():
     # Retry only the read, never the tap or the import.
     for attempt in range(3):
         try:
-            shell("uiautomator", "dump", "/data/local/tmp/display.xml")
-            break
+            # A null accessibility root can return success without updating
+            # the dump. Never act on the previous screen during a transition.
+            xml = shell("file=/data/local/tmp/display.xml; : > $file; "
+                        "uiautomator dump $file >/dev/null && cat $file")
+            if xml:
+                break
+            if attempt == 2:
+                raise AssertionError("No accessibility tree after three reads")
+            time.sleep(1)
         except subprocess.CalledProcessError as error:
             if error.returncode != 137 or attempt == 2:
                 raise
             time.sleep(2)
-    nodes = ElementTree.fromstring(shell("cat", "/data/local/tmp/display.xml"))
+    nodes = ElementTree.fromstring(xml)
     return [(label.strip(), node.get("bounds")) for node in nodes.iter("node")
             for label in (node.get("text"), node.get("content-desc")) if label]
 
@@ -43,7 +50,7 @@ def find(label, tap=False):
     navigated = False
     for attempt in range(6):
         rows = screen()
-        for text, bounds in rows:
+        for text, bounds in sorted(rows, key=lambda row: row[0].casefold() != label.casefold()):
             if re.match(re.escape(label) + r"(?:$|[\s,])", text, re.I):
                 x1, y1, x2, y2 = map(int, re.findall(r"-?\d+", bounds))
                 if x2 <= x1 or y2 <= y1:
@@ -54,7 +61,7 @@ def find(label, tap=False):
                 return
         if not navigated and label.endswith((".db", ".png")):
             labels = [text for text, _ in rows]
-            if "Downloads" in labels:
+            if "Downloads" in labels and "Settings" not in labels:
                 find("Downloads", tap=True)
                 navigated = True
             elif "Show roots" in labels:

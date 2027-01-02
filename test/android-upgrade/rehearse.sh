@@ -98,6 +98,16 @@ check_library "$preview" 'Preview Orchard' v6
 adb shell pm clear "$stable"
 seed_library "$stable" 'Recovery Bay' candidate.apk
 open_screen "$stable" 'The second lantern is lit'
+# A temporary Find result must not become the saved chapter or add a visit.
+PYTHONPATH="$(dirname "$fixture")" python3 -u - <<'PY'
+from documents import find, shell, tap
+tap("Find")
+find("Find in work")
+shell("input", "text", "afternoon")
+find("A quiet afternoon.")
+tap("Close find")
+find("The second lantern is lit")
+PY
 adb shell wm user-rotation lock 1
 sleep 2
 open_screen "$stable" 'The second lantern is lit'

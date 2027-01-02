@@ -2,7 +2,7 @@
 import sqlite3
 import subprocess
 
-from documents import PREVIEW, ROOT, find, prepare, settings, setup, shell, snapshot, start_fresh, tap, verify
+from documents import PREVIEW, ROOT, find, prepare, settings, setup, shell, snapshot, start_fresh, tap
 
 setup()
 prepare("shelf.db", False)
@@ -42,7 +42,16 @@ db.close()
 shell("am", "start", "-W", "-n", PREVIEW + "/org.fanfolio.MainActivity")
 find("Original shelf")
 settings()
-tap("Transfer preview reading data")
+tap("Import library")
 tap("large.db")
-find("Original shelf")
-verify(snapshot("retried.db"))
+find("Other library")
+db = sqlite3.connect(snapshot("retried.db"))
+assert db.execute("PRAGMA integrity_check").fetchone() == ("ok",)
+assert db.execute("SELECT chapter,offset FROM reading").fetchall() == [(2, 123)]
+assert db.execute("SELECT text FROM chapters").fetchall() == [("Replacement",)] * 2
+assert db.execute("SELECT text FROM chapter_versions").fetchall() == [("A quiet afternoon.",)] * 2
+assert db.execute("SELECT key FROM folio_records WHERE key LIKE 'note:%' ORDER BY key").fetchall() == [
+    ("note:added",), ("note:kept",)]
+assert db.execute("SELECT id FROM reading_visits ORDER BY id").fetchall() == [("first",), ("second",)]
+db.close()
+print("Original recovered, staging cleared and full import retried with both chapter versions intact")
