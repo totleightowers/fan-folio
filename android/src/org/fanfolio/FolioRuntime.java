@@ -41,6 +41,8 @@ public class FolioRuntime extends android.content.ContextWrapper {
     /* The page holds the bridge to the library, so nothing but its own files
        may run in it. The same policy is declared in index.html. */
     private static final String CONTENT_SECURITY_POLICY = "default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; img-src 'self' data: blob:; font-src 'self' https://fonts.gstatic.com; connect-src 'self'; media-src 'self'; base-uri 'none'; form-action 'none'; object-src 'none'";
+    private static final String REBUILD_CHAPTER_SEARCH =
+        "INSERT INTO chapter_fts(chapter_fts) VALUES('rebuild')";
     private static final int PICK_DATABASE = 1, PICK_PERSONAL = 61;
     private static final int SAVE_DATABASE = 2;
     private static final int PICK_EPUBS = 3;
@@ -2820,7 +2822,7 @@ public class FolioRuntime extends android.content.ContextWrapper {
                 libraryWorker.execute(new Runnable() { @Override public void run() {
                     try {
                         // One atomic FTS4 statement. No changes to the source chapters.
-                        db.execSQL("INSERT INTO chapter_fts(chapter_fts) VALUES('rebuild')");
+                        db.execSQL(REBUILD_CHAPTER_SEARCH);
                         report("Chapter search rebuilt", "Search now uses the current chapter text.");
                     } catch (RuntimeException e) {
                         DownloadDiagnostics.failure("chapter_search_rebuild_failed", e);
@@ -3293,9 +3295,20 @@ public class FolioRuntime extends android.content.ContextWrapper {
         DownloadDiagnostics.event("library_import_check", "bytes", staged.length());
         try (SQLiteDatabase check = SQLiteDatabase.openDatabase(staged.getPath(), null,
                 SQLiteDatabase.OPEN_READWRITE | SQLiteDatabase.NO_LOCALIZED_COLLATORS)) {
-            try (Cursor c = check.rawQuery("PRAGMA quick_check(1)", null)) {
-                if (!c.moveToFirst() || !"ok".equals(c.getString(0)))
+            // Recent SQLite versions also check FTS4. Older merges could leave
+            // stale tokens. Repair only that exact finding on the staged copy,
+            // then require a clean check before installing or merging anything.
+            for (int attempt = 0; ; attempt++) {
+                String result;
+                try (Cursor c = check.rawQuery("PRAGMA quick_check(1)", null)) {
+                    result = c.moveToFirst() ? c.getString(0) : null;
+                }
+                if ("ok".equals(result)) break;
+                if (attempt != 0 || !"malformed inverted index for FTS4 table main.chapter_fts".equals(result))
                     throw new ImportFailure("This backup did not pass the database check. Try a new backup.");
+                stage("Repairing chapter search", "Rebuilding the index in the backup copy…");
+                check.execSQL(REBUILD_CHAPTER_SEARCH);
+                stage("Checking your backup", "Checking the repaired copy…");
             }
             for (String table : new String[]{"works","chapters","tags","reading"}) {
                 try (Cursor c = check.rawQuery("SELECT work_id FROM " + table + " LIMIT 1", null)) { c.moveToFirst(); }

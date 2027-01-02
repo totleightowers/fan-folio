@@ -2,7 +2,7 @@
 import sqlite3
 import subprocess
 
-from documents import PREVIEW, ROOT, find, prepare, publish, settings, setup, shell, snapshot, start_fresh, tap
+from documents import PREVIEW, ROOT, adb, find, prepare, publish, settings, setup, shell, snapshot, start_fresh, tap
 
 setup(ROOT / "preview.apk")
 prepare("shelf.db", False)
@@ -71,6 +71,11 @@ assert db.execute("SELECT count(*) FROM chapter_fts WHERE chapter_fts MATCH 'aft
 db.close()
 publish(old)
 start_fresh("old.db")
+# Depending on the Android SQLite version, quick_check may detect the
+# obsolete FTS tokens during import. Only the staged copy may be repaired.
+source = ROOT / "source.db"
+adb("pull", "/sdcard/Download/old.db", str(source))
+assert old.read_bytes() == source.read_bytes()
 settings()
 tap("Repair chapter search")
 tap("Rebuild chapter search")
