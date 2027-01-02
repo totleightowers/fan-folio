@@ -1,10 +1,10 @@
-"""Stop the test Preview during a real picker copy, before SQLite opens it."""
+"""Stop the signed Preview during a real picker copy, before SQLite opens it."""
 import sqlite3
 import subprocess
 
 from documents import PREVIEW, ROOT, adb, find, prepare, publish, settings, setup, shell, snapshot, start_fresh, tap
 
-setup(ROOT / "preview.apk")
+setup()
 prepare("shelf.db", False)
 prepare("large.db", True, padding=128 * 1024 * 1024)
 start_fresh("shelf.db")

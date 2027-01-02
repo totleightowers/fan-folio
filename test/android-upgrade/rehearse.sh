@@ -77,7 +77,7 @@ adb install -r -g alpha8.apk
 open_screen "$preview" 'Preview Orchard'
 check_library "$preview" 'Preview Orchard' v6
 check_library "$stable" 'Stable Harbour' v3
-for release in alpha14.apk beta1.apk; do
+for release in alpha14.apk beta1.apk beta2.apk; do
   adb install -r -g "$release"
   open_screen "$preview" 'Preview Orchard'
   check_library "$preview" 'Preview Orchard' v6
@@ -110,7 +110,7 @@ find("Close find")
 shell("input", "text", "afternoon")
 find("A quiet afternoon.")
 tap("Close find")
-find("The second lantern is lit")
+find("The second lantern is lit.")
 PY
 adb shell wm user-rotation lock 1
 sleep 2

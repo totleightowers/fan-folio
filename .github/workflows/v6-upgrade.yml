@@ -43,6 +43,7 @@ jobs:
           gh release download v6.0.0-alpha.7 -p fanfolio.apk -O "$RUNNER_TEMP/alpha7.apk"
           gh release download v6.0.0-alpha.8 -p fanfolio.apk -O "$RUNNER_TEMP/alpha8.apk"
           gh release download v6.0.0-alpha.14 -p fanfolio.apk -O "$RUNNER_TEMP/alpha14.apk"
+          gh release download v6.0.0-beta.1 -p fanfolio.apk -O "$RUNNER_TEMP/beta1.apk"
           cd "$RUNNER_TEMP"
           sha256sum -c <<'SUMS'
           f24fdb917221c10555743932f301bdb02b49b1a0d83c2b98d97c7d90d0299765  stable.apk
@@ -51,15 +52,16 @@ jobs:
           0220faf606357227ee7955908d413abac12b26bb575f1d2373d489b7571a4e2d  alpha7.apk
           fe7a6424f060997916a9c2e8bbbf1761812f7b2f85e4f9826a2f19d8cda58439  alpha8.apk
           9c02d29be865cf3259e63c0a9d907599d1c41a6e4514bad7a8fccbab01049ffe  alpha14.apk
+          e4c3be472a6665e6fde21d07c05a98441748337471251e9b659400a3807ae8c2  beta1.apk
           SUMS
-      - name: Verify the signed Beta 1 APK
+      - name: Verify the signed Beta 2 APK
         if: matrix.check != 'epub'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cd "$RUNNER_TEMP"
-          gh release download v6.0.0-beta.1 -R "$GITHUB_REPOSITORY" -p fanfolio.apk -O beta1.apk
-          echo 'e4c3be472a6665e6fde21d07c05a98441748337471251e9b659400a3807ae8c2  beta1.apk' | sha256sum -c
+          gh release download v6.0.0-beta.2 -R "$GITHUB_REPOSITORY" -p fanfolio.apk -O beta2.apk
+          echo 'a39bf692db6776f96202f879c90ff077bbdbd21266c4b2631773838e0734da49  beta2.apk' | sha256sum -c
       - name: Start a disposable Android 15 emulator
         run: |
           sudo chmod 666 /dev/kvm
@@ -83,7 +85,7 @@ jobs:
           cd "$RUNNER_TEMP"
           apksigner sign --ks test.jks --ks-pass pass:changeit --out stable-test.apk stable.apk
       - name: Build Preview with a temporary key
-        if: matrix.check == 'epub' || matrix.check == 'interrupted'
+        if: matrix.check == 'epub'
         run: |
           export PATH="$ANDROID_HOME/build-tools/34.0.0:$PATH"
           export SDK_JAR="$ANDROID_HOME/platforms/android-34/android.jar"

@@ -76,7 +76,7 @@ def tap(text):
     find(text, tap=True)
 
 
-def prepare(name, incoming, apk=ROOT / "beta1.apk", padding=0):
+def prepare(name, incoming, apk=ROOT / "beta2.apk", padding=0):
     path = ROOT / name
     subprocess.run([sys.executable, FIXTURE, "seed", path, "Other library" if incoming else "Original shelf",
                     apk], check=True)
@@ -154,7 +154,7 @@ def snapshot(name):
     return path
 
 
-def setup(apk=ROOT / "beta1.apk"):
+def setup(apk=ROOT / "beta2.apk"):
     if not (os.environ.get("GITHUB_ACTIONS") == "true"
             and os.environ.get("ANDROID_SERIAL") == "emulator-5554"
             and shell("getprop", "ro.kernel.qemu") == "1"
